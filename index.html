@@ -1,0 +1,1769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Natural Language Processing 8 post read</title>
+<meta name="description" content="Finding the needles: Bi-LSTM-CRF and biomedical NER">
+<style>
+:root{
+  --paper:#EDEFF2; --paper-2:#F8F9FA; --sand:#DDE0E4; --sand-2:#B8BDC4;
+  --ink:#1B1E23; --ink-2:#484E57; --forest:#A3161F; --deep:#5C0E15; --moss:#B3202A; --sage:#C4C9CF; --mint:#F2DADB; --amber:#2F343B;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"URW Palladio L","Book Antiqua",Georgia,serif;
+  --sans:"Avenir Next","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --rail:230px; --wide:1000px; --prose:700px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--serif);font-size:18px;line-height:1.68;-webkit-font-smoothing:antialiased}
+a{color:var(--forest)}
+:focus-visible{outline:3px solid var(--moss);outline-offset:2px;border-radius:3px}
+h1,h2,h3,h4{font-family:var(--serif);line-height:1.12;margin:0;color:var(--deep);letter-spacing:-.01em}
+p{margin:0 0 1em}
+code,kbd,pre{font-family:var(--mono)}
+code{font-size:.86em;background:var(--sand);padding:.08em .38em;border-radius:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:-999px;top:8px;background:var(--forest);color:var(--paper);padding:8px 14px;z-index:99;border-radius:4px}
+.skip:focus{left:8px}
+
+/* ---------- hero ---------- */
+.hero{background:var(--deep);color:var(--paper);padding:clamp(40px,7vw,88px) 24px clamp(40px,6vw,72px)}
+.hero-in{max-width:1180px;margin:0 auto}
+.hero h1{color:var(--paper);font-size:clamp(2.4rem,6vw,4.7rem);font-weight:700;line-height:1;max-width:17ch;letter-spacing:-.025em}
+.hero .sub{font-size:clamp(1.15rem,2.2vw,1.55rem);color:var(--sage);margin:22px 0 0;max-width:34ch;line-height:1.3}
+.hero .lead{max-width:60ch;margin:26px 0 0;color:#E6E8EB;font-size:1.05rem}
+.strip-wrap{margin-top:44px;border-top:1px solid #B3202A;padding-top:22px}
+.strip-ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:18px;font-family:var(--sans);font-size:.9rem;color:var(--sage)}
+.seg{display:inline-flex;border:1.5px solid var(--sage);border-radius:6px;overflow:hidden}
+.seg button{font:600 .9rem var(--sans);background:transparent;color:var(--paper);border:0;padding:8px 14px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--paper);color:var(--deep)}
+.seg button+button{border-left:1.5px solid var(--sage)}
+.strip{display:flex;flex-wrap:wrap;gap:8px;min-height:110px;align-content:flex-start}
+.strip .tile{font-size:clamp(1rem,2.1vw,1.45rem);padding:7px 13px}
+.strip-note{font-family:var(--sans);font-size:.92rem;color:#D5D9DE;margin:14px 0 0;max-width:62ch;min-height:3em}
+
+/* tiles = typeset slugs */
+.tile{display:inline-block;font-family:var(--mono);font-size:.92rem;line-height:1.25;padding:3px 9px;background:var(--paper-2);color:var(--ink);border:1px solid var(--forest);border-radius:3px;box-shadow:0 2px 0 var(--sand-2);white-space:pre-wrap;word-break:break-word}
+.tile.changed{background:var(--forest);color:var(--paper);border-color:var(--forest);box-shadow:0 2px 0 var(--deep)}
+.tile.gone{background:var(--sand);color:#4A5058;border-style:dashed;border-color:var(--ink-2);text-decoration:line-through;box-shadow:none}
+.tile.punct{background:transparent;box-shadow:none}
+.tile.keep{background:var(--mint)}
+.tile.warn{border-color:var(--amber);color:var(--amber);background:#D2D6DB}
+.hero .tile{border-color:var(--sage);box-shadow:0 2px 0 #3A0709}
+.hero .tile.punct{color:var(--sage);border-color:var(--moss)}
+.hero .tile.gone{background:#7A1A22;color:#D5D9DE;border-color:var(--sage)}
+.hero .tile.changed{background:var(--sage);color:var(--deep);border-color:var(--sage)}
+.enter{animation:drop .42s cubic-bezier(.2,.8,.3,1) both}
+@keyframes drop{from{opacity:0;transform:translateY(-10px) rotate(-1.2deg)}to{opacity:1;transform:none}}
+
+/* ---------- layout ---------- */
+.shell{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);max-width:1320px;margin:0 auto;gap:0 40px;padding:0 24px}
+.rail{position:sticky;top:0;align-self:start;height:100vh;padding:34px 0;overflow:auto;font-family:var(--sans)}
+.rail h2{font:700 .95rem var(--sans);color:var(--deep);margin-bottom:12px;letter-spacing:0}
+.rail ol{list-style:none;margin:0;padding:0;counter-reset:s}
+.rail li{counter-increment:s}
+.rail a{display:flex;gap:10px;padding:7px 10px;margin-left:-10px;border-radius:5px;font-size:.88rem;line-height:1.3;text-decoration:none;color:var(--ink-2)}
+.rail a::before{content:counter(s);font-weight:700;min-width:1.2em;color:var(--moss)}
+.rail a:hover{background:var(--sand)}
+.rail a[aria-current="true"]{background:var(--forest);color:var(--paper)}
+.rail a[aria-current="true"]::before{color:var(--sage)}
+.prog{height:4px;background:var(--sand);border-radius:2px;margin:18px 0 0;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--moss)}
+.mtoc{display:none;font-family:var(--sans);background:var(--sand);padding:10px 24px;position:sticky;top:0;z-index:20;border-bottom:1px solid var(--sand-2)}
+.mtoc summary{font-weight:700;cursor:pointer;color:var(--deep)}
+.mtoc ol{margin:10px 0 4px;padding-left:1.3em;font-size:.95rem}
+main{min-width:0;padding-bottom:60px}
+section.s{padding:64px 0 8px}
+section.s+section.s{border-top:1px solid var(--sand-2)}
+.s-head{display:grid;grid-template-columns:auto 1fr;gap:6px 22px;align-items:baseline;max-width:var(--prose);margin-bottom:26px}
+.s-head .n{font:700 clamp(2.6rem,6vw,4.4rem)/1 var(--serif);color:#9DA3AB}
+.s-head h2{font-size:clamp(1.8rem,3.6vw,2.7rem)}
+.s-head p{grid-column:2;margin:6px 0 0;color:var(--ink-2);font-size:1.05rem}
+.prose{max-width:var(--prose)}
+.prose h3{font-size:1.4rem;margin:2em 0 .5em}
+.prose ul,.prose ol{padding-left:1.2em}
+.prose li{margin:.35em 0}
+.wide{max-width:var(--wide)}
+.ui{font-family:var(--sans)}
+
+/* outcomes */
+.outcomes{max-width:var(--prose);margin:0 0 6px;padding:0;list-style:none;counter-reset:o}
+.outcomes li{counter-increment:o;display:grid;grid-template-columns:2.2rem 1fr;gap:4px 8px;padding:12px 0;border-top:1px solid var(--sand-2)}
+.outcomes li::before{content:counter(o);font:700 1.2rem var(--serif);color:var(--moss)}
+.pre-s{padding-top:44px}
+
+/* callouts */
+.call{max-width:var(--prose);border-left:5px solid var(--forest);background:var(--mint);padding:16px 20px;margin:26px 0;border-radius:0 8px 8px 0}
+.call p:last-child{margin-bottom:0}
+.call strong.t{display:block;font-family:var(--sans);font-size:.95rem;margin-bottom:4px;color:var(--deep)}
+.call.warn{border-color:var(--amber);background:#D2D6DB}
+.call.warn strong.t{color:var(--amber)}
+.call.big{background:var(--forest);color:var(--paper);border-color:var(--sage);font-size:1.3rem;line-height:1.4}
+.call.big strong.t{color:var(--sage)}
+.fig{max-width:520px;margin:22px 0}
+.fig img{width:100%;height:auto;display:block;border-radius:10px;border:1px solid var(--sand-2)}
+
+/* labs */
+.lab{background:var(--sand);border:1px solid var(--sand-2);border-radius:12px;margin:30px 0;max-width:var(--wide);overflow:hidden}
+.lab>header{background:var(--forest);color:var(--paper);padding:12px 20px;font-family:var(--sans);display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.lab>header b{font-size:1rem}
+.lab>header span{font-size:.88rem;color:#F2D6D8}
+.lab .body{padding:20px}
+.lab label.f{display:block;font:600 .88rem var(--sans);margin-bottom:6px;color:var(--deep)}
+.lab textarea,.lab input[type=text]{width:100%;font:1rem/1.45 var(--mono);padding:10px 12px;border:1.5px solid var(--forest);border-radius:6px;background:var(--paper-2);color:var(--ink);resize:vertical}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+.chip{font:600 .84rem var(--sans);padding:6px 12px;border-radius:999px;border:1.5px solid var(--forest);background:var(--paper-2);color:var(--forest);cursor:pointer}
+.chip:hover{background:var(--mint)}
+.chip[aria-pressed="true"]{background:var(--forest);color:var(--paper)}
+.opts{display:flex;flex-wrap:wrap;gap:8px 20px;margin:16px 0 4px;font-family:var(--sans);font-size:.92rem}
+.opts label{display:inline-flex;gap:8px;align-items:center;cursor:pointer}
+.opts input{width:18px;height:18px;accent-color:var(--forest)}
+.opts fieldset{border:0;padding:0;margin:0;display:flex;gap:6px 16px;flex-wrap:wrap;align-items:center}
+.opts legend{font-weight:700;color:var(--deep);padding:0;margin-right:6px;float:left}
+.steps{margin:18px 0 0;display:grid;gap:0;border:1px solid var(--sand-2);border-radius:8px;overflow:hidden;background:var(--paper-2)}
+.step{display:grid;grid-template-columns:210px 1fr;gap:4px 16px;padding:10px 14px;border-top:1px solid var(--sand)}
+.step:first-child{border-top:0}
+.step .k{font:600 .86rem var(--sans);color:var(--ink-2)}
+.step .k small{display:block;font-weight:400;color:var(--moss)}
+.step .v{font-family:var(--mono);font-size:.92rem;word-break:break-word;white-space:pre-wrap}
+.step.off .v{color:#5A6068;font-style:italic;font-family:var(--sans)}
+.step.chg .k::after{content:" changed";font-weight:700;color:var(--forest)}
+.out{margin-top:16px;padding:14px 16px;background:var(--paper-2);border-radius:8px;border:1.5px solid var(--forest)}
+.out h4{font:700 .95rem var(--sans);margin-bottom:8px}
+.out .tiles{display:flex;flex-wrap:wrap;gap:7px}
+.empty{font:italic .95rem var(--sans);color:var(--ink-2)}
+.sig{margin:16px 0 0;display:grid;gap:8px}
+.sig div{display:flex;gap:10px;align-items:flex-start;font:.92rem/1.4 var(--sans);padding:9px 12px;border-radius:7px;background:var(--paper-2);border:1px solid var(--sand-2)}
+.sig .ic{font-weight:800;min-width:1.4em;text-align:center}
+.sig .ok .ic{color:var(--moss)}
+.sig .bad{background:#D2D6DB;border-color:var(--amber)}
+.sig .bad .ic{color:var(--amber)}
+.tbl{width:100%;border-collapse:collapse;font-family:var(--sans);font-size:.92rem;background:var(--paper-2)}
+.tbl th,.tbl td{border:1px solid var(--sand-2);padding:8px 12px;text-align:left;vertical-align:top}
+.tbl th{background:var(--forest);color:var(--paper);font-weight:600}
+.tbl tbody th{background:var(--mint);color:var(--deep)}
+.tbl td.m,.tbl code{font-family:var(--mono)}
+.tw{overflow-x:auto;max-width:var(--wide);margin:22px 0;border-radius:8px}
+.tw .tbl{min-width:560px}
+.mini{font:.88rem/1.45 var(--sans);color:var(--ink-2);margin-top:12px}
+
+/* stepper */
+.stepper{max-width:var(--wide);margin:30px 0;border:1px solid var(--sand-2);border-radius:12px;overflow:hidden;background:var(--paper-2)}
+.stepper .rail6{display:grid;grid-template-columns:repeat(6,1fr);background:var(--sand);border-bottom:1px solid var(--sand-2)}
+.stepper .rail6 button{font:600 .88rem var(--sans);padding:14px 6px;border:0;border-right:1px solid var(--sand-2);background:transparent;color:var(--ink-2);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px}
+.stepper .rail6 button:last-child{border-right:0}
+.stepper .rail6 button b{font:700 1.2rem var(--serif);color:var(--moss)}
+.stepper .rail6 button[aria-selected="true"]{background:var(--forest);color:var(--paper)}
+.stepper .rail6 button[aria-selected="true"] b{color:var(--sage)}
+.stepper .pane{padding:22px 24px}
+.stepper .pane h3{font-size:1.5rem;margin-bottom:6px}
+.stepper .ba{display:grid;gap:12px;margin-top:16px}
+.stepper .ba .row{display:grid;grid-template-columns:70px 1fr;gap:12px;align-items:start}
+.stepper .ba .lbl{font:700 .85rem var(--sans);color:var(--moss);padding-top:4px}
+.stepper .tiles{display:flex;flex-wrap:wrap;gap:6px}
+.stepper .note{font:.92rem/1.45 var(--sans);color:var(--ink-2);margin-top:16px;padding-top:12px;border-top:1px dashed var(--sand-2)}
+.stepper .nav{display:flex;justify-content:space-between;padding:0 24px 20px}
+.btn{font:700 .9rem var(--sans);background:var(--forest);color:var(--paper);border:0;border-radius:6px;padding:9px 16px;cursor:pointer}
+.btn:hover{background:var(--moss)}
+.btn.ghost{background:transparent;color:var(--forest);border:1.5px solid var(--forest)}
+.btn.ghost:hover{background:var(--mint)}
+.btn[disabled]{opacity:.4;cursor:not-allowed}
+
+/* inbox annotate */
+.inbox{display:grid;gap:14px;max-width:var(--wide);margin:26px 0}
+.msg{background:var(--paper-2);border:1px solid var(--sand-2);border-radius:10px;padding:14px 18px;font-size:1.12rem;line-height:1.9}
+.msg .who{display:block;font:600 .8rem var(--sans);color:var(--moss);line-height:1.2;margin-bottom:2px}
+.hl{font:inherit;color:inherit;background:var(--mint);border:0;border-bottom:3px solid var(--forest);padding:0 2px;cursor:pointer;border-radius:2px}
+.hl.noise{background:var(--sand);border-bottom:3px dotted var(--ink-2)}
+.hl[aria-expanded="true"]{background:var(--forest);color:var(--paper);border-bottom-color:var(--forest)}
+.hl:hover{filter:brightness(.96)}
+.hl.dim{opacity:.28}
+.detail{max-width:var(--wide);min-height:92px;border:1.5px solid var(--forest);border-radius:10px;padding:14px 18px;background:var(--paper-2);font-family:var(--sans);font-size:.95rem}
+.detail b{font-family:var(--serif);font-size:1.1rem;display:block;margin-bottom:2px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font:.88rem var(--sans);margin:6px 0 0;align-items:center}
+.legend .hl{cursor:default;padding:1px 8px}
+
+/* nltk vs spacy */
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:18px;max-width:var(--wide);margin:26px 0}
+.vs .col{border:1.5px solid var(--forest);border-radius:12px;padding:18px;background:var(--paper-2)}
+.vs h3{font-size:1.25rem}
+.vs .sub{font:.88rem var(--sans);color:var(--ink-2);margin:2px 0 14px}
+.toolrow{display:flex;flex-wrap:wrap;gap:8px}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.flow .arr{font-weight:800;color:var(--moss)}
+.flow .box{font:600 .85rem var(--mono);padding:6px 10px;border-radius:5px;background:var(--forest);color:var(--paper)}
+.attrs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+
+/* code */
+details.code{max-width:var(--wide);margin:18px 0;border:1px solid var(--sand-2);border-radius:10px;background:var(--paper-2);overflow:hidden}
+details.code>summary{font:700 .92rem var(--sans);padding:11px 16px;cursor:pointer;background:var(--sand);color:var(--deep)}
+details.code pre{margin:0;padding:16px;overflow:auto;font-size:.84rem;line-height:1.55;background:var(--deep);color:#ECEEF0}
+details.code .res{padding:12px 16px;border-top:1px solid var(--sand-2);font:.84rem/1.5 var(--mono);background:var(--mint);white-space:pre-wrap;overflow:auto}
+details.code .res b{font:700 .85rem var(--sans);display:block;margin-bottom:4px}
+.tabs{max-width:var(--wide);margin:26px 0;border:1px solid var(--sand-2);border-radius:12px;overflow:hidden;background:var(--paper-2)}
+.tabs [role=tablist]{display:flex;flex-wrap:wrap;background:var(--sand);border-bottom:1px solid var(--sand-2)}
+.tabs [role=tab]{font:700 .92rem var(--sans);padding:12px 20px;border:0;background:transparent;color:var(--ink-2);cursor:pointer;border-right:1px solid var(--sand-2)}
+.tabs [role=tab][aria-selected="true"]{background:var(--forest);color:var(--paper)}
+.tabs [role=tabpanel]{padding:20px 22px}
+.tabs [role=tabpanel] pre{margin:12px 0 0;padding:14px;border-radius:8px;overflow:auto;font-size:.84rem;line-height:1.55;background:var(--deep);color:#ECEEF0}
+.tabs [role=tabpanel] .res{margin-top:10px;padding:10px 14px;background:var(--mint);border-radius:8px;font:.84rem/1.5 var(--mono);white-space:pre-wrap}
+
+/* quiz */
+.quiz{max-width:var(--prose);margin:34px 0;border:2px solid var(--forest);border-radius:12px;background:var(--paper-2);overflow:hidden}
+.quiz .qh{background:var(--forest);color:var(--paper);font:700 .92rem var(--sans);padding:9px 18px}
+.quiz .qb{padding:18px 20px}
+.quiz .q{font-size:1.1rem;margin:0 0 14px}
+.quiz .opt{display:flex;gap:12px;width:100%;text-align:left;font:1rem/1.4 var(--serif);padding:11px 14px;margin:0 0 8px;border:1.5px solid var(--sage);background:var(--paper);border-radius:8px;cursor:pointer;color:var(--ink)}
+.quiz .opt:hover:not([disabled]){background:var(--mint);border-color:var(--forest)}
+.quiz .opt .mk{font:700 .95rem var(--sans);min-width:1.5em;color:var(--moss)}
+.quiz .opt.right{background:var(--mint);border:2px solid var(--forest)}
+.quiz .opt.wrong{background:#D2D6DB;border:2px solid var(--amber)}
+.quiz .opt[disabled]{cursor:default}
+.quiz .fb{margin-top:12px;font-size:1rem;display:none}
+.quiz .fb.show{display:block}
+.quiz .fb b{font-family:var(--sans)}
+
+/* accordion */
+.acc{max-width:var(--prose);margin:20px 0}
+.acc details{border:1px solid var(--sand-2);border-radius:10px;background:var(--paper-2);margin-bottom:10px;overflow:hidden}
+.acc summary{font:700 1.05rem var(--serif);padding:14px 18px;cursor:pointer;color:var(--deep)}
+.acc details[open] summary{background:var(--mint);border-bottom:1px solid var(--sand-2)}
+.acc .ans{padding:14px 18px}
+.acc .ans p:last-child{margin-bottom:0}
+.acc .why{font:.92rem var(--sans);color:var(--ink-2);border-top:1px dashed var(--sand-2);padding-top:10px;margin-top:10px}
+
+/* task lens */
+.lens{max-width:var(--wide);margin:26px 0;border:1px solid var(--sand-2);border-radius:12px;overflow:hidden;background:var(--paper-2)}
+.lens .pane{padding:20px 24px}
+.lens h3{font-size:1.3rem;margin-bottom:6px}
+.keepdrop{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.keepdrop>div{border-radius:8px;padding:12px 14px;font:.92rem/1.45 var(--sans)}
+.keepdrop .k{background:var(--mint);border:1px solid var(--forest)}
+.keepdrop .d{background:var(--sand);border:1px dashed var(--ink-2)}
+.keepdrop b{display:block;margin-bottom:4px}
+.keepdrop ul{margin:0;padding-left:1.1em}
+.copy{margin-top:8px}
+pre.prompt{white-space:pre-wrap;font:.9rem/1.55 var(--mono);background:var(--paper-2);border:1px solid var(--sand-2);border-left:5px solid var(--forest);border-radius:0 8px 8px 0;padding:14px 16px;max-width:var(--prose);margin:14px 0 8px}
+.check{list-style:none;padding:0;margin:12px 0;max-width:var(--prose);font-family:var(--sans)}
+.check li{margin:8px 0}
+.check label{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.check input{width:19px;height:19px;margin-top:2px;accent-color:var(--forest)}
+.check input:checked+span{text-decoration:line-through;color:var(--ink-2)}
+
+/* wrap */
+.can{max-width:var(--prose);list-style:none;padding:0;font-family:var(--sans)}
+.can li{padding:11px 0 11px 34px;border-top:1px solid var(--sand-2);position:relative}
+.can li::before{content:"✓";position:absolute;left:4px;top:10px;font-weight:800;color:var(--moss)}
+.next{max-width:var(--wide);background:var(--deep);color:var(--paper);border-radius:14px;padding:28px 30px;margin:34px 0}
+.next h3{color:var(--paper);font-size:1.6rem}
+.next p{color:#E6E8EB}
+.next .q{font-style:italic;font-size:1.15rem;color:var(--paper);border-left:4px solid var(--sage);padding-left:16px;margin:16px 0}
+.next .tiles{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.next .tile{border-color:var(--sage)}
+
+footer.site{background:var(--deep);color:var(--paper);padding:34px 24px;margin-top:40px}
+footer.site .in{max-width:1180px;margin:0 auto;display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;font-family:var(--sans)}
+footer.site b{font:700 1.2rem var(--serif)}
+footer.site span{color:var(--sage);font-size:.9rem}
+
+@media (max-width:1100px){
+  .shell{display:block;padding:0 20px}
+  .rail{display:none}
+  .mtoc{display:block}
+}
+@media (max-width:760px){
+  body{font-size:17px}
+  .vs,.keepdrop{grid-template-columns:1fr}
+  .step{grid-template-columns:1fr}
+  .stepper .rail6{grid-template-columns:repeat(6,minmax(84px,1fr));overflow-x:auto}
+  .stepper .rail6 button{font-size:.78rem;padding:10px 4px}
+  .stepper .ba .row{grid-template-columns:1fr;gap:2px}
+  .s-head{grid-template-columns:1fr}
+  .s-head p{grid-column:1}
+  .s-head .n{font-size:2.4rem}
+  .lab .body,.stepper .pane{padding:16px}
+}
+
+.lens [role=tabpanel].pane{padding:20px 24px}
+
+/* ---------- session 2 additions ---------- */
+.ann{display:flex;flex-wrap:wrap;gap:18px 6px;align-items:flex-end;padding:4px 0}
+.acol{display:flex;flex-direction:column;align-items:center;gap:6px}
+.acol .lbl{font:700 .72rem var(--sans);min-height:1.2em;color:var(--moss);white-space:nowrap}
+.hero .acol .lbl{color:var(--sage)}
+.grp{display:inline-flex;flex-direction:column;border-bottom:4px solid var(--forest);padding-bottom:5px;margin:0 3px}
+.hero .grp{border-color:var(--sage)}
+.grp .in{display:flex;gap:6px;align-items:flex-end}
+.grp .cap{font:700 .74rem var(--sans);text-align:center;color:var(--forest);margin-top:6px}
+.hero .grp .cap{color:var(--sage)}
+.grp.ent{border-bottom-style:double;border-bottom-width:6px}
+.tile.head{background:var(--forest);color:var(--paper);border-color:var(--forest)}
+.tile.sel{outline:3px solid var(--deep);outline-offset:2px}
+button.tile{cursor:pointer;font-family:var(--mono)}
+button.tile.dim,.dim{opacity:.3}
+.pos-btn{border:0;background:none;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px}
+.dattr{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}
+.dattr div{background:var(--paper);border:1px solid var(--sand-2);border-radius:6px;padding:8px 10px;font:.86rem/1.3 var(--sans)}
+.dattr b{display:block;font:700 .76rem var(--sans);color:var(--moss);margin-bottom:2px}
+.dattr span{font-family:var(--mono);word-break:break-word}
+.dattr small{display:block;color:var(--ink-2);font-size:.76rem;margin-top:2px}
+.depwrap{overflow-x:auto;background:var(--paper-2);border:1px solid var(--sand-2);border-radius:8px;padding:6px}
+.depwrap svg{display:block;margin:0 auto}
+.depwrap text{font-family:var(--mono)}
+.dg{cursor:pointer}
+.dg:focus-visible{outline:none}
+.dg:focus-visible .tw{stroke:var(--deep);stroke-width:3}
+.tw{fill:var(--paper);stroke:var(--forest);stroke-width:1.3}
+.dg.sel .tw{fill:var(--forest)}
+.dg.sel .tt{fill:var(--paper)}
+.tt{fill:var(--ink);font-size:15px}
+.pl{fill:var(--moss);font:700 11px var(--sans)}
+.arc{fill:none;stroke:var(--ink-2);stroke-width:1.6}
+.arc.hi{stroke:var(--forest);stroke-width:3}
+.arc.lo{opacity:.25}
+.al{fill:var(--ink);font:700 11px var(--sans);paint-order:stroke;stroke:var(--paper-2);stroke-width:4px}
+.al.hi{fill:var(--forest)}
+.ah{fill:var(--ink-2)}
+.ah.hi{fill:var(--forest)}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:18px;max-width:var(--wide);margin:24px 0}
+.cmp>div{border:1.5px solid var(--forest);border-radius:12px;padding:16px;background:var(--paper-2)}
+.cmp h4{font:700 1rem var(--sans);margin-bottom:8px;color:var(--deep)}
+.nest{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:flex-start;border:2px solid var(--forest);border-radius:8px;padding:18px 8px 8px;position:relative;font-family:var(--mono);font-size:.9rem}
+.nest>b,.nest .nest>b{position:absolute;top:2px;left:8px;font:700 .68rem var(--sans);color:var(--forest)}
+.nest .nest{border-color:var(--moss);background:var(--mint)}
+.nest .nest .nest{background:var(--paper)}
+.mat{overflow:auto;max-height:480px;border:1px solid var(--sand-2);border-radius:8px;background:var(--paper-2)}
+.mat table{border-collapse:separate;border-spacing:0;font:.82rem var(--sans);width:max-content;min-width:100%}
+.mat th,.mat td{padding:0;border-bottom:1px solid var(--sand);border-right:1px solid var(--sand);text-align:center}
+.mat thead th{position:sticky;top:0;background:var(--forest);color:var(--paper);padding:7px 8px;z-index:2;font-family:var(--mono);font-weight:600}
+.mat tbody th{position:sticky;left:0;background:var(--sand);padding:7px 10px;text-align:left;z-index:1;font:700 .8rem var(--sans);color:var(--deep);white-space:nowrap}
+.mat thead th:first-child{left:0;z-index:3}
+.mat td button{display:block;width:100%;min-width:52px;border:0;background:transparent;padding:8px 6px;font:.8rem var(--mono);color:var(--ink);cursor:pointer}
+.mat td button:hover{outline:2px solid var(--forest);outline-offset:-2px}
+.mat td button[aria-pressed="true"]{outline:3px solid var(--deep);outline-offset:-3px;font-weight:700}
+.mat td.z button{color:#8A9099}
+.bars{display:grid;gap:6px;margin-top:8px}
+.bar{display:grid;grid-template-columns:110px 1fr 108px;gap:10px;align-items:center;font:.84rem var(--sans)}
+.bar .t{font-family:var(--mono);text-align:right}
+.bar .tr{background:var(--sand);height:16px;border-radius:3px;overflow:hidden}
+.bar .tr i{display:block;height:100%;background:var(--forest)}
+.bar .n{color:var(--ink-2)}
+.explain{margin-top:14px;padding:14px 16px;background:var(--paper-2);border:1.5px solid var(--forest);border-radius:8px;font:.92rem/1.55 var(--sans)}
+.explain code{font-size:.86rem}
+.explain .eq{font-family:var(--mono);font-size:.88rem;display:block;margin:4px 0;padding:6px 10px;background:var(--sand);border-radius:5px;overflow-x:auto}
+.formula{max-width:var(--prose);margin:18px 0;padding:16px 20px;background:var(--paper-2);border:1px solid var(--sand-2);border-left:5px solid var(--forest);border-radius:0 8px 8px 0;font-size:1.1rem}
+.formula i{font-style:italic}
+.cloud{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline;justify-content:center;padding:22px 14px;background:var(--paper-2);border:1px solid var(--sand-2);border-radius:8px;min-height:120px}
+.cloud span{line-height:1.05;font-family:var(--serif);font-weight:700}
+.cloud-pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.cloud-pair h4{font:700 .92rem var(--sans);margin-bottom:6px}
+.cloud-pair .src{font:italic 1rem var(--serif);margin:0 0 8px}
+.flow6{max-width:var(--prose);list-style:none;margin:0;padding:0;counter-reset:f}
+.flow6 li{counter-increment:f;display:grid;grid-template-columns:2.4rem 1fr;gap:2px 10px;padding:12px 0;border-top:1px solid var(--sand-2)}
+.flow6 li::before{content:counter(f);grid-row:span 2;font:700 1.5rem var(--serif);color:var(--forest)}
+.flow6 b{font-family:var(--sans)}
+.flow6 span{color:var(--ink-2);font-family:var(--sans);font-size:.95rem}
+.reveal{margin:10px 0 0}
+.reveal .rv{margin-top:14px;display:none}
+.reveal .rv.show{display:block}
+.tbl td.c{text-align:center}
+@media (max-width:760px){.cmp,.cloud-pair{grid-template-columns:1fr}.bar{grid-template-columns:84px 1fr 80px}}
+.lab .seg,.lens .seg{border-color:var(--forest)}
+.lab .seg button{color:var(--forest)}
+.lab .seg button[aria-pressed="true"]{background:var(--forest);color:var(--paper)}
+.lab .seg button+button{border-left-color:var(--forest)}
+.hero .chip{border-color:var(--sage);background:transparent;color:var(--paper);text-align:left}
+.hero .chip:hover{background:#7A1A22}
+.hero .chip[aria-pressed="true"]{background:var(--paper);color:var(--deep)}
+.hero .tile.head{background:var(--sage);color:var(--deep);border-color:var(--sage)}
+.hero .acol .tile,.hero .grp .tile{font-size:clamp(.95rem,1.8vw,1.25rem);padding:6px 11px}
+
+/* ---------- session 3 additions ---------- */
+.vt{display:flex;flex-wrap:wrap;gap:16px 6px;align-items:flex-end;padding:4px 0}
+.vt .acol .lbl{font:700 .74rem var(--sans);color:var(--ink-2);min-height:1.2em}
+.hero .vt .acol .lbl{color:var(--sage)}
+.tile.vpos{background:var(--mint);border-color:var(--forest);color:var(--deep);box-shadow:0 2px 0 var(--forest)}
+.tile.vneg{background:var(--amber);border-color:var(--amber);color:var(--paper);box-shadow:0 2px 0 var(--ink)}
+.hero .tile.vpos{background:var(--paper);color:var(--deep);border-color:var(--paper);box-shadow:0 2px 0 #B3202A}
+.hero .tile.vneg{background:#1B1E23;color:var(--paper);border-color:var(--sage);box-shadow:0 2px 0 #000}
+.hero .tile.vneu{background:transparent;color:var(--sage);border-color:var(--sage);box-shadow:none}
+.vt .acol .lbl.p::before{content:"+";font-weight:800}
+.vt .acol .lbl.n::before{content:"\2212";font-weight:800}
+
+/* compound meter */
+.meter{margin:40px 8px 44px;position:relative;font-family:var(--sans)}
+.meter .trk{display:flex;height:18px;border-radius:9px;overflow:hidden;border:1.5px solid var(--ink-2);background:var(--paper-2)}
+.meter .z{display:flex;align-items:center;font:700 .72rem var(--sans);letter-spacing:.02em;padding:0 10px;color:var(--ink-2);white-space:nowrap;overflow:hidden}
+.meter .z.neg{flex:0 0 47.5%;background:repeating-linear-gradient(135deg,#C9CDD3 0 6px,#B8BDC4 6px 12px)}
+.meter .z.neu{flex:0 0 5%;background:var(--paper-2);border-left:1.5px solid var(--ink-2);border-right:1.5px solid var(--ink-2);padding:0}
+.meter .z.pos{flex:1;background:var(--mint);justify-content:flex-end;color:var(--deep)}
+.meter .mk{position:absolute;top:-30px;transform:translateX(-50%);transition:left .25s ease;text-align:center;pointer-events:none}
+.meter .mk b{display:block;background:var(--ink);color:var(--paper);font:700 .8rem var(--mono);padding:2px 8px;border-radius:4px;white-space:nowrap}
+.meter .mk::after{content:"";display:block;margin:0 auto;width:0;height:0;border:6px solid transparent;border-top-color:var(--ink);border-bottom:0}
+.meter .ticks{display:flex;justify-content:space-between;font:.74rem var(--sans);color:var(--ink-2);margin-top:6px}
+.meter .mid{position:absolute;left:50%;top:22px;transform:translateX(-50%);font:.72rem var(--sans);color:var(--ink-2);margin-top:6px;pointer-events:none;background:transparent}
+.hero .meter{margin-top:34px}
+.hero .meter .trk{border-color:var(--sage)}
+.hero .meter .ticks,.hero .meter .mid{color:var(--sage)}
+.hero .meter .mk b{background:var(--paper);color:var(--deep)}
+.hero .meter .mk::after{border-top-color:var(--paper)}
+
+/* pos/neu/neg stack */
+.stack{display:flex;height:34px;border-radius:7px;overflow:hidden;border:1.5px solid var(--ink-2);font:700 .8rem var(--mono)}
+.stack>div{display:flex;align-items:center;justify-content:center;min-width:0;overflow:hidden;white-space:nowrap;transition:flex-basis .25s}
+.stack .sp{background:var(--forest);color:var(--paper)}
+.stack .sn{background:var(--sage);color:var(--ink)}
+.stack .sg{background:repeating-linear-gradient(135deg,var(--amber) 0 6px,#3F454D 6px 12px);color:var(--paper)}
+.stack-key{display:flex;flex-wrap:wrap;gap:6px 18px;margin:8px 0 0;font:.84rem var(--sans);color:var(--ink-2)}
+.stack-key i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px;border:1px solid var(--ink-2)}
+.stack-key .kp i{background:var(--forest)}.stack-key .kn i{background:var(--sage)}.stack-key .kg i{background:var(--amber)}
+
+.verdict{display:inline-flex;align-items:center;gap:8px;font:700 1rem var(--sans);padding:6px 14px;border-radius:999px;border:2px solid var(--ink);background:var(--paper-2)}
+.verdict.Positive{background:var(--mint);border-color:var(--forest);color:var(--deep)}
+.verdict.Negative{background:var(--amber);border-color:var(--amber);color:var(--paper)}
+.verdict.Neutral{background:var(--sand);color:var(--ink)}
+.rowflex{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;margin:20px 0 14px}
+.big{font:700 2rem/1 var(--mono);color:var(--deep)}
+.big small{display:block;font:600 .74rem var(--sans);color:var(--ink-2);margin-top:4px}
+.lab textarea{min-height:64px}
+.wt{width:100%;border-collapse:collapse;font:.88rem var(--sans);margin-top:14px;background:var(--paper-2)}
+.wt th,.wt td{border:1px solid var(--sand-2);padding:6px 10px;text-align:left;vertical-align:top}
+.wt th{background:var(--sand);color:var(--deep)}
+.wt td.num{font-family:var(--mono);text-align:right;white-space:nowrap}
+.wt td .tag{display:inline-block;font:700 .72rem var(--sans);background:var(--mint);border:1px solid var(--forest);color:var(--deep);border-radius:4px;padding:0 6px;margin:0 4px 2px 0}
+.wt tr.zero td{color:#5A6068}
+.hint{font:.86rem/1.45 var(--sans);color:var(--ink-2);margin:10px 0 0}
+
+/* cue explorer bars */
+.cue{display:grid;gap:7px;margin-top:14px}
+.cue .r{display:grid;grid-template-columns:minmax(150px,1.2fr) 3fr 70px;gap:10px;align-items:center;font:.86rem var(--sans)}
+.cue .nm b{display:block}
+.cue .nm span{color:var(--ink-2);font-size:.78rem}
+.cue .tr{position:relative;height:20px;background:var(--sand);border-radius:4px}
+.cue .tr::before{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.cue .tr i{position:absolute;top:0;bottom:0;background:var(--forest)}
+.cue .tr i.neg{background:repeating-linear-gradient(135deg,var(--amber) 0 5px,#3F454D 5px 10px)}
+.cue .v{font:700 .86rem var(--mono);text-align:right}
+.cue .r button{all:unset;cursor:pointer;display:contents}
+.cue .r[aria-pressed="true"] .nm b{color:var(--forest);text-decoration:underline}
+
+/* plane */
+.plane{width:100%;max-width:640px;height:auto;display:block;margin:12px 0}
+.plane text{font-family:var(--sans)}
+.plane .ax{stroke:var(--ink-2);stroke-width:1.2}
+.plane .gr{stroke:var(--sand-2);stroke-width:1}
+.plane .q{font-size:11px;fill:var(--ink-2)}
+.plane .pt circle{fill:var(--forest);stroke:var(--paper);stroke-width:2}
+.plane .pt text{fill:var(--paper);font-size:11px;font-weight:700;text-anchor:middle}
+.plane .you circle{fill:none;stroke:var(--ink);stroke-width:3.5}.plane .you text{fill:var(--ink);font-size:10px;font-weight:700;text-anchor:middle}
+.plane .pt.sel circle{stroke:var(--ink);stroke-width:3}
+.plane .pt{cursor:pointer}
+
+/* emotion grid */
+.emo{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:var(--wide);margin:22px 0}
+.emo button{font:700 .98rem var(--sans);padding:14px 10px;border:1.5px solid var(--forest);border-radius:10px;background:var(--paper-2);color:var(--deep);cursor:pointer;text-align:center}
+.emo button:hover{background:var(--mint)}
+.emo button[aria-pressed="true"]{background:var(--forest);color:var(--paper)}
+.emo button.sent{border-style:dashed;background:var(--sand)}
+.emo button.sent[aria-pressed="true"]{background:var(--ink);border-color:var(--ink)}
+.emo-detail{max-width:var(--wide);margin:-6px 0 22px;padding:14px 18px;background:var(--paper-2);border:1px solid var(--sand-2);border-left:5px solid var(--forest);border-radius:0 8px 8px 0;font:.95rem/1.5 var(--sans);min-height:3.2em}
+.emo-detail .tiles{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+mark.m{background:var(--mint);color:var(--deep);border-bottom:3px solid var(--forest);padding:0 2px;border-radius:2px;font-weight:600}
+.catrow{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.cat{font:700 .72rem var(--sans);padding:1px 8px;border-radius:999px;border:1.5px solid var(--forest);background:var(--paper-2);color:var(--deep)}
+.cat.s{border-style:dashed;background:var(--sand)}
+.lexgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:10px}
+.lexgrid div{background:var(--paper);border:1px solid var(--sand-2);border-radius:6px;padding:7px 10px;font:.84rem/1.35 var(--sans)}
+.lexgrid b{font-family:var(--mono);display:block}
+.bar.click{cursor:pointer}
+.bar.click[aria-pressed="true"] .t{font-weight:800;color:var(--forest)}
+.bar.click{all:unset;box-sizing:border-box;display:grid;grid-template-columns:110px 1fr 108px;gap:10px;align-items:center;font:.84rem var(--sans);cursor:pointer;padding:2px 4px;border-radius:5px;width:100%}
+.bar.click:hover{background:var(--mint)}
+.bar.click:focus-visible{outline:3px solid var(--moss)}
+.bar.click[aria-pressed="true"]{background:var(--mint);outline:1.5px solid var(--forest)}
+
+/* afinn diverging */
+.dv{display:grid;gap:6px;margin-top:12px}
+.dv .r{display:grid;grid-template-columns:110px 1fr 40px;gap:10px;align-items:center;font:.86rem var(--sans)}
+.dv .r .t{font-family:var(--mono);text-align:right}
+.dv .tr{position:relative;height:22px;background:var(--sand);border-radius:4px;background-image:linear-gradient(90deg,transparent calc(10% - 1px),var(--sand-2) calc(10% - 1px) 10%,transparent 10% calc(20% - 1px),var(--sand-2) calc(20% - 1px) 20%,transparent 20% calc(30% - 1px),var(--sand-2) calc(30% - 1px) 30%,transparent 30% calc(40% - 1px),var(--sand-2) calc(40% - 1px) 40%,transparent 40% calc(60% - 1px),var(--sand-2) calc(60% - 1px) 60%,transparent 60% calc(70% - 1px),var(--sand-2) calc(70% - 1px) 70%,transparent 70% calc(80% - 1px),var(--sand-2) calc(80% - 1px) 80%,transparent 80% calc(90% - 1px),var(--sand-2) calc(90% - 1px) 90%,transparent 90%)}
+.dv .tr::before{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.dv .tr i{position:absolute;top:0;bottom:0}
+.dv .tr i.p{background:var(--forest)}
+.dv .tr i.n{background:repeating-linear-gradient(135deg,var(--amber) 0 5px,#3F454D 5px 10px)}
+.dv .v{font:700 .86rem var(--mono)}
+.dv .axis{display:grid;grid-template-columns:110px 1fr 40px;gap:10px;font:.72rem var(--sans);color:var(--ink-2)}
+.dv .axis div{display:flex;justify-content:space-between}
+.sumline{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:16px;align-items:flex-end}
+.rep{display:flex;gap:4px;align-items:center}
+
+/* disagreement matrix */
+.dm{width:100%;border-collapse:collapse;font:.9rem var(--sans);background:var(--paper-2)}
+.dm th,.dm td{border:1px solid var(--sand-2);padding:9px 10px;text-align:center;vertical-align:middle}
+.dm thead th{background:var(--forest);color:var(--paper)}
+.dm tbody th{text-align:left;background:var(--mint);color:var(--deep);font-weight:600;min-width:210px}
+.dm td{font-weight:700;white-space:nowrap}
+.dm td small{display:block;font:500 .74rem var(--mono);color:inherit;opacity:.85}
+.dm td.up{background:var(--mint);color:var(--deep)}
+.dm td.dn{background:var(--amber);color:var(--paper)}
+.dm td.eq{background:var(--sand);color:var(--ink)}
+.dm tr.dis th::after{content:"Tools disagree";font:700 .72rem var(--sans);color:var(--forest);display:block}
+.dm tr.agr th::after{content:"Tools agree";font:700 .72rem var(--sans);color:var(--ink-2);display:block}
+.fourup{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:16px}
+.fourup>div{background:var(--paper-2);border:1.5px solid var(--forest);border-radius:10px;padding:12px 14px;font:.88rem/1.4 var(--sans)}
+.fourup h4{font:700 1rem var(--sans);margin-bottom:6px}
+.fourup .kv{font:700 1.15rem var(--mono);color:var(--deep)}
+.fourup .arrow{font:700 .84rem var(--sans);margin-top:6px}
+.choice{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.choice button{font:700 .92rem var(--sans);padding:9px 16px;border-radius:8px;border:1.5px solid var(--forest);background:var(--paper-2);color:var(--forest);cursor:pointer}
+.choice button:hover{background:var(--mint)}
+.choice button[aria-pressed="true"]{background:var(--forest);color:var(--paper)}
+.promptbox{max-width:var(--prose);margin:16px 0;border:1.5px solid var(--forest);border-radius:10px;background:var(--paper-2);overflow:hidden}
+.promptbox .ph{display:flex;justify-content:space-between;align-items:center;background:var(--sand);padding:8px 14px;font:700 .88rem var(--sans);color:var(--deep)}
+.promptbox pre{margin:0;padding:14px 16px;white-space:pre-wrap;font:.9rem/1.55 var(--sans);background:transparent}
+.tasks{max-width:var(--prose);margin:14px 0;padding-left:1.3em}
+.tasks li{margin:6px 0}
+.keepin{max-width:var(--prose);margin:22px 0;border:1.5px solid var(--amber);background:#D2D6DB;border-radius:10px;padding:14px 18px}
+.keepin ul{margin:6px 0 0;padding-left:1.2em;font:.95rem/1.5 var(--sans)}
+.keepin strong.t{font:700 .95rem var(--sans);color:var(--amber)}
+.behav{max-width:var(--wide);display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:22px 0;padding:0;list-style:none}
+.behav li{border:1.5px solid var(--forest);border-radius:12px;background:var(--paper-2);padding:14px 16px;font:.95rem/1.45 var(--sans)}
+.behav li b{display:block;font:700 1rem var(--serif);color:var(--deep);margin-bottom:4px}
+.takeaways{max-width:var(--prose);counter-reset:k;padding:0;list-style:none;margin:16px 0}
+.takeaways li{counter-increment:k;display:grid;grid-template-columns:2.2rem 1fr;padding:11px 0;border-top:1px solid var(--sand-2)}
+.takeaways li::before{content:counter(k);font:700 1.2rem var(--serif);color:var(--moss)}
+.two3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;max-width:var(--wide);margin:22px 0}
+.two3>div{border:1.5px solid var(--forest);border-radius:12px;background:var(--paper-2);padding:16px}
+.two3 h4{font:700 1.05rem var(--sans);margin-bottom:6px;color:var(--deep)}
+.two3 .mark{font:700 .8rem var(--sans);display:inline-block;padding:2px 10px;border-radius:999px;margin-bottom:8px;border:1.5px solid var(--forest);background:var(--mint)}
+.classify{display:grid;gap:12px;max-width:var(--wide)}
+.classify .row{display:grid;grid-template-columns:1fr auto;gap:10px 18px;align-items:center;background:var(--paper-2);border:1px solid var(--sand-2);border-radius:10px;padding:12px 16px}
+.classify .row .fbk{grid-column:1/-1;font:.9rem var(--sans);color:var(--ink-2);min-height:0}
+.classify q{font:600 1.02rem var(--mono);quotes:none}
+.hero .strip-wrap .chips .chip{background:transparent;color:var(--paper);border-color:var(--sage)}
+.hero .strip-wrap .chips .chip[aria-pressed="true"]{background:var(--paper);color:var(--deep)}
+.scale3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;font:.84rem var(--sans)}
+.scale3>div{background:var(--paper-2);border:1px solid var(--sand-2);border-radius:8px;padding:8px 12px}
+.scale3 b{font-family:var(--mono)}
+@media (max-width:900px){.fourup{grid-template-columns:1fr 1fr}.two3{grid-template-columns:1fr}.emo{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:600px){.fourup{grid-template-columns:1fr}.cue .r{grid-template-columns:1fr 70px}.cue .r .tr{grid-column:1/-1;order:3}.dv .r,.dv .axis{grid-template-columns:84px 1fr 34px}.classify .row{grid-template-columns:1fr}.scale3{grid-template-columns:1fr}.bar.click{grid-template-columns:84px 1fr 80px}.dm tbody th{min-width:150px}}
+
+/* ---------- session 4 additions ---------- */
+:root{--t0:#A3161F;--t1:#2F343B;--t2:#B8BDC4;--t3:#F2DADB}
+.t0{background:var(--t0);color:#fff}
+.t1{background:repeating-linear-gradient(135deg,#2F343B 0 6px,#454B54 6px 12px);color:#fff}
+.t2{background:var(--t2);color:var(--ink)}
+.t3{background:var(--t3);color:var(--deep);box-shadow:inset 0 0 0 1.5px var(--forest)}
+.tpill{display:inline-block;font:700 .74rem var(--mono);padding:1px 8px;border-radius:999px;margin-right:4px}
+.thl{border-radius:3px;padding:0 3px;font-weight:700}
+.thl.sound{background:var(--mint);color:var(--deep);border-bottom:3px solid var(--forest)}
+.thl.tuning{background:var(--amber);color:var(--paper);border-bottom:3px solid var(--ink)}
+.thl.price{background:var(--sand);color:var(--ink);border-bottom:3px double var(--ink)}
+.revs{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin:16px 0}
+.revs blockquote{margin:0;background:var(--paper-2);border:1px solid var(--sand-2);border-left:5px solid var(--forest);border-radius:0 10px 10px 0;padding:14px 18px;font:1.12rem/1.65 var(--serif)}
+.revs blockquote small{display:block;font:700 .76rem var(--sans);color:var(--ink-2);margin-bottom:6px}
+.hero .revs blockquote{background:rgba(255,255,255,.08);border-color:var(--paper);color:var(--paper)}
+.hero .revs blockquote small{color:var(--sage)}
+.hero .thl.sound{background:var(--paper);color:var(--deep);border-bottom-color:#B3202A}
+.hero .thl.tuning{background:#1B1E23;color:var(--paper);border-bottom-color:var(--sage)}
+.hero .thl.price{background:transparent;color:var(--paper);border-bottom-color:var(--sage)}
+.hero .chip.th{border-color:var(--sage);color:var(--paper);background:transparent}
+.hero .chip.th[aria-pressed="true"]{background:var(--paper);color:var(--deep)}
+.kv2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.kv2>div{background:var(--paper-2);border:1px solid var(--sand-2);border-radius:8px;padding:10px 14px;font:.82rem var(--sans);color:var(--ink-2)}
+.kv2 b{display:block;font:700 1.25rem var(--mono);color:var(--deep)}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:12px 0}
+.hist{display:flex;align-items:flex-end;gap:6px;height:170px;border-bottom:2px solid var(--ink);padding:0 4px;margin-top:8px}
+.hist button,.hist div.b{all:unset;box-sizing:border-box;flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font:700 .78rem var(--mono);gap:3px}
+.hist button{cursor:pointer}
+.hist i{display:block;width:100%;background:var(--forest);border-radius:3px 3px 0 0;min-height:2px}
+.hist button:hover i{background:var(--moss)}
+.hist button[aria-pressed="true"] i{background:var(--ink)}
+.hist button:focus-visible{outline:3px solid var(--moss)}
+.hlab{display:flex;gap:6px;padding:4px 4px 0;font:.74rem var(--sans);color:var(--ink-2)}
+.hlab span{flex:1;text-align:center}
+.rtab{width:100%;border-collapse:collapse;font:.86rem var(--sans);background:var(--paper-2)}
+.rtab th,.rtab td{border:1px solid var(--sand-2);padding:6px 10px;text-align:left;vertical-align:top}
+.rtab th{background:var(--sand);color:var(--deep)}
+.rtab td.m{font-family:var(--mono);white-space:nowrap}
+.scrollbox{max-height:420px;overflow:auto;border:1px solid var(--sand-2);border-radius:8px}
+.pipe{display:grid;gap:8px;margin-top:14px}
+.pipe .st{display:grid;grid-template-columns:34px 1fr;gap:12px;align-items:start;background:var(--paper-2);border:1px solid var(--sand-2);border-radius:8px;padding:10px 14px}
+.pipe .st .no{font:700 1.2rem var(--serif);color:var(--moss)}
+.pipe .st b{display:block;font:700 .9rem var(--sans);margin-bottom:3px}
+.pipe .st .v{font:.92rem/1.7 var(--mono);word-break:break-word}
+.pipe .st .v s{background:var(--sand);color:#5A6068;padding:0 4px;border-radius:3px;text-decoration-thickness:2px}
+.pipe .st .v em{font-style:normal;background:var(--mint);border-bottom:2px solid var(--forest);padding:0 4px;border-radius:3px}
+.kwic{display:grid;gap:6px;margin-top:12px}
+.kwic .r{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:baseline;background:var(--paper-2);border:1px solid var(--sand-2);border-radius:6px;padding:7px 12px;font:.9rem var(--mono)}
+.kwic .l{text-align:right;color:var(--ink-2)}.kwic .c{font-weight:800;color:var(--forest);background:var(--mint);padding:0 6px;border-radius:3px}
+.kwic .r small{grid-column:1/-1;font:600 .74rem var(--sans);color:var(--ink-2)}
+.postok{display:flex;flex-wrap:wrap;gap:12px 6px;margin-top:12px}
+.postok .acol .lbl{font:700 .7rem var(--mono);color:var(--ink-2)}
+.tile.kept{background:var(--forest);color:var(--paper);border-color:var(--forest)}
+.tile.drop{background:transparent;color:#5A6068;border-style:dashed;text-decoration:line-through}
+.stk{display:flex;height:30px;border-radius:6px;overflow:hidden;border:1.5px solid var(--ink-2);font:700 .74rem var(--mono)}
+.stk>div{display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;min-width:0}
+.dtab{width:100%;border-collapse:collapse;font:.84rem var(--sans)}
+.dtab td{padding:5px 8px;border-bottom:1px solid var(--sand-2);vertical-align:middle}
+.dtab td.id{font:700 .8rem var(--mono);width:34px}
+.dtab td.tk{width:32%;color:var(--ink-2);font:.8rem var(--mono)}
+.dtab tr.sel td{background:var(--mint)}
+.dtab button{all:unset;cursor:pointer;display:block;width:100%}
+.dtab button:focus-visible{outline:3px solid var(--moss)}
+.tkey{display:flex;flex-wrap:wrap;gap:6px 14px;font:.82rem var(--sans);margin:10px 0 0}
+.map{width:100%;max-width:420px;height:auto;display:block}
+.map .bub{cursor:pointer}
+.map .bub circle{stroke:var(--ink);stroke-width:2}
+.map .bub text{font:700 13px var(--mono);text-anchor:middle;pointer-events:none}
+.map .bub.sel circle{stroke-width:5}
+.map .ax{stroke:var(--sand-2);stroke-width:1}
+.exgrid{display:grid;grid-template-columns:minmax(260px,420px) 1fr;gap:24px;align-items:start}
+.sliders{display:grid;gap:10px;margin:12px 0}
+.sliders label{display:grid;grid-template-columns:90px 1fr 56px;gap:10px;align-items:center;font:700 .86rem var(--sans)}
+.sliders input[type=range]{width:100%;accent-color:var(--forest)}
+.sliders output{font:700 .86rem var(--mono);text-align:right}
+.dirdocs{display:grid;gap:8px;margin-top:12px}
+.drawn{display:flex;flex-wrap:wrap;gap:8px 6px;margin-top:12px}
+.drawn .acol .lbl{font:700 .7rem var(--mono);color:var(--ink-2)}
+.wflow{counter-reset:w;display:grid;gap:10px;margin:18px 0;padding:0;list-style:none;max-width:var(--wide)}
+.wflow li{counter-increment:w;display:grid;grid-template-columns:2.4rem 1fr;gap:10px;background:var(--paper-2);border:1px solid var(--sand-2);border-left:5px solid var(--forest);border-radius:0 10px 10px 0;padding:10px 16px;font:.98rem/1.45 var(--sans)}
+.wflow li::before{content:counter(w);font:700 1.5rem var(--serif);color:var(--moss)}
+.wflow li a{color:var(--deep);font-weight:700}
+.tinyhint{font:.8rem var(--sans);color:var(--ink-2)}
+.mixbar{max-width:560px;margin:14px 0}
+@media (max-width:900px){.cols2,.exgrid{grid-template-columns:1fr}.dtab td.tk{display:none}.kwic .r{grid-template-columns:1fr}.kwic .l{text-align:left}}
+@media (max-width:600px){.sliders label{grid-template-columns:70px 1fr 48px}.pipe .st{grid-template-columns:26px 1fr}}
+.op{border-radius:3px;padding:0 3px;font-weight:700}
+.op.p{background:var(--mint);color:var(--deep);border-bottom:3px solid var(--forest)}
+.op.p::before{content:"\25B2 ";font-size:.7em}
+.op.n{background:var(--amber);color:var(--paper);border-bottom:3px solid var(--ink)}
+.op.n::before{content:"\25BC ";font-size:.7em}
+.verd{max-width:var(--prose);margin:10px 0 0;font:.95rem/1.5 var(--sans)}
+.hero .strip-note{color:var(--sage)}
+select{max-width:100%;font:.92rem var(--sans);padding:8px 10px;border:1.5px solid var(--forest);border-radius:8px;background:var(--paper-2);color:var(--ink)}
+@media (max-width:600px){.bars .bar[style*="190px"]{grid-template-columns:70px 1fr 110px!important}}
+
+/* ---------- session 5 additions ---------- */
+.eq{max-width:var(--prose);margin:18px 0;padding:14px 20px;background:var(--paper-2);border:1px solid var(--sand-2);border-left:5px solid var(--forest);border-radius:0 8px 8px 0;font:italic 1.18rem/1.5 var(--serif);overflow-x:auto;white-space:nowrap}
+.eq .u{font-style:normal}
+.eq sub,.eq sup{font-size:.7em;line-height:0}
+.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 .2em}
+.fr>span:first-child{border-bottom:1.5px solid var(--ink);padding:0 .3em}
+.fr>span:last-child{padding:0 .3em}
+.eqs{max-width:var(--prose);font:.95rem/1.5 var(--sans);color:var(--ink-2);margin:-8px 0 18px}
+.eqs b{color:var(--deep)}
+.plot{display:block;width:100%;height:auto;background:var(--paper-2);border:1px solid var(--sand-2);border-radius:10px}
+.plot text{font:12px var(--sans);fill:var(--ink-2)}
+.plot .lbl{font:700 13px var(--sans);fill:var(--ink)}
+.plot .gr{stroke:var(--sand);stroke-width:1}
+.plot .ax{stroke:var(--sand-2);stroke-width:1.5}
+.plot .pt{cursor:pointer}
+.plot .pt:focus-visible{outline:none}
+.plot .pt:focus-visible .ring{stroke:var(--moss);stroke-width:3}
+.plot .ring{fill:none;stroke:transparent}
+.split{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px;align-items:start}
+@media (max-width:820px){.split{grid-template-columns:1fr}.cmp,.two3{grid-template-columns:1fr}}
+.mx{border-collapse:collapse;font:.9rem var(--sans);margin:6px 0}
+.mx th,.mx td{border:1px solid var(--sand-2);padding:6px 10px;text-align:center;min-width:44px}
+.mx thead th{background:var(--forest);color:var(--paper)}
+.mx tbody th{background:var(--mint);color:var(--deep);text-align:left}
+.mx td.h0{color:var(--ink-2)}
+.mx td.h1{background:#E9C6C8}.mx td.h2{background:#D98E93;color:#1B1E23;font-weight:700}
+.mx td.sel{outline:3px solid var(--deep);outline-offset:-3px}
+.mx td.v{font-family:var(--mono)}
+.mx td.self{background:var(--sand);color:var(--ink-2)}
+.mx.sim td.hi{background:var(--forest);color:var(--paper);font-weight:700}
+.mx.sim td.mid{background:#E9C6C8}
+.sl{display:grid;grid-template-columns:230px 1fr 64px;gap:8px 12px;align-items:center;font:.9rem var(--sans);margin:6px 0}
+.sl label{font-weight:600;color:var(--deep)}
+.sl output{font-family:var(--mono);text-align:right}
+.sl input[type=range]{width:100%;accent-color:var(--forest)}
+@media (max-width:560px){.sl{grid-template-columns:1fr 56px}.sl label{grid-column:1/-1}}
+.calc{margin-top:14px;border:1.5px solid var(--forest);border-radius:8px;background:var(--paper-2);font:.92rem/1.5 var(--sans)}
+.calc div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;padding:8px 14px;border-top:1px solid var(--sand-2)}
+.calc div:first-child{border-top:0}
+.calc span{color:var(--ink-2)}
+.calc b{font-family:var(--mono);color:var(--deep);text-align:right}
+.calc .res2{background:var(--forest);color:var(--paper)}
+.calc .res2 span,.calc .res2 b{color:var(--paper)}
+.shift{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:12px;font:.92rem var(--sans)}
+.shift b{font-family:var(--mono)}
+.tree{display:block;width:100%;max-width:560px;height:auto;margin:0 auto}
+.tree text{font:13px var(--sans);fill:var(--ink)}
+.tree .nd{fill:var(--paper-2);stroke:var(--ink-2);stroke-width:1.5}
+.tree .lf{fill:var(--sand);stroke:var(--ink-2);stroke-width:1.5}
+.tree .path{stroke:var(--forest);stroke-width:4}
+.tree .edge{stroke:var(--sand-2);stroke-width:2.5}
+.tree .hit rect{fill:var(--forest);stroke:var(--deep);stroke-width:2}
+.tree .hit text{fill:var(--paper);font-weight:700}
+.tree .pl{font:700 12px var(--mono);fill:var(--deep)}
+.scale{display:grid;gap:10px;margin-top:10px}
+.scale .r{display:grid;grid-template-columns:150px 1fr 120px;gap:10px;align-items:center;font:.9rem var(--sans)}
+.scale .r b{color:var(--deep)}
+.scale .tr{background:var(--sand);height:20px;border-radius:4px;overflow:hidden;position:relative}
+.scale .tr i{display:block;height:100%;min-width:3px;background:var(--forest)}
+.scale .r:nth-child(2) .tr i{background:var(--amber)}
+.scale .r:nth-child(3) .tr i{background:repeating-linear-gradient(45deg,var(--moss) 0 6px,#E9C6C8 6px 12px)}
+.scale .n{font-family:var(--mono);text-align:right}
+@media (max-width:560px){.scale .r{grid-template-columns:1fr 100px}.scale .r b{grid-column:1/-1}}
+.win{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.win button.tile{cursor:pointer}
+.win .tile.cen{background:var(--deep);color:var(--paper);border-color:var(--deep);box-shadow:0 2px 0 var(--ink)}
+.win .tile.ctx{background:var(--mint);border-color:var(--forest);border-width:2px}
+.win .tile.out{opacity:.6}
+.pairs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.pairs .pr{font:.9rem var(--mono);background:var(--paper-2);border:1px solid var(--forest);border-radius:4px;padding:3px 9px}
+.pairs .pr i{font-style:normal;color:var(--forest);font-weight:700}
+.dir2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px}
+@media (max-width:700px){.dir2{grid-template-columns:1fr}}
+.dir2>div{border:1.5px solid var(--forest);border-radius:10px;background:var(--paper-2);padding:12px 14px}
+.dir2 h4{font:700 .95rem var(--sans);margin-bottom:6px;color:var(--deep)}
+.kpi{display:flex;flex-wrap:wrap;gap:10px 26px;margin:12px 0 0;font:.92rem var(--sans)}
+.kpi b{font:700 1.5rem var(--serif);color:var(--deep);display:block;line-height:1.1}
+.kpi small{color:var(--ink-2)}
+.rk{display:grid;gap:8px;margin-top:10px}
+.rk .r{display:grid;grid-template-columns:90px 1fr 70px;gap:10px;align-items:center;font:.9rem var(--sans)}
+.rk .r .tr{background:var(--sand);height:18px;border-radius:3px;overflow:hidden}
+.rk .r .tr i{display:block;height:100%;background:var(--forest)}
+.rk .r.neg .tr i{background:repeating-linear-gradient(45deg,var(--amber) 0 5px,var(--sand-2) 5px 10px)}
+.rk .r b{font-family:var(--mono);font-weight:700}
+.rk .r .nm{font-weight:700;color:var(--deep)}
+.rk .r .nm small{display:block;font:.72rem var(--sans);color:var(--ink-2);font-weight:400}
+.pt5 td.sim{font-family:var(--mono);font-weight:700;white-space:nowrap}
+.pt5 .sb{display:block;height:6px;background:var(--forest);border-radius:3px;margin-top:3px}
+.ptabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.ptabs button{font:700 .86rem var(--sans);padding:8px 12px;border:1.5px solid var(--forest);background:var(--paper-2);color:var(--forest);border-radius:6px;cursor:pointer;text-align:left}
+.ptabs button[aria-selected="true"]{background:var(--forest);color:var(--paper)}
+.ppane{border:1px solid var(--sand-2);border-radius:10px;background:var(--paper-2);padding:16px 18px}
+.ppane h3{font-size:1.2rem;margin-bottom:6px}
+.legend2{display:flex;flex-wrap:wrap;gap:6px 18px;font:.84rem var(--sans);color:var(--ink-2);margin:8px 0}
+select{max-width:100%}
+.hero-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;max-width:900px}
+@media (max-width:700px){.hero-grid{grid-template-columns:1fr}}
+.hero input[type=text]{width:100%;font:1rem/1.4 var(--mono);padding:10px 12px;border:1.5px solid var(--sage);border-radius:6px;background:#2B0A0E;color:#fff}
+.hero input[type=text]:focus-visible{outline:3px solid #fff}
+.split>*,.dir2>*{min-width:0}.lab .body{min-width:0}
+.hero .tile.keep{background:#F2DADB;color:#1B1E23}
+.hero .tile.warn{background:#fff;color:#A3161F;border-color:#fff;font-weight:700}
+.hero .kpi small{color:#D5D8DC}
+
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="hero" id="top">
+  <div class="hero-in">
+    <h1>Natural Language Processing 8 post read</h1>
+    <p class="sub">Finding the needles: Named Entity Recognition from Bi-LSTM-CRF to biomedical NER</p>
+    <p class="lead">Tag the review below yourself. Select a word to cycle through its label, and the page lists the entities you have marked.</p>
+    <div class="strip-wrap"><div id="heroLab"></div></div>
+  </div>
+</header>
+
+<div class="mtoc"><details><summary>Contents</summary><ol id="mtocList"></ol></details></div>
+
+<div class="shell">
+<nav class="rail" aria-label="Sections">
+  <h2>Contents</h2>
+  <ol id="railList"></ol>
+  <div class="prog" aria-hidden="true"><i id="progBar"></i></div>
+</nav>
+
+<main id="main">
+
+<section class="s pre-s" id="intro" aria-label="Overview and learning objectives">
+  <div class="prose">
+    <h2 style="font-size:1.7rem;margin-bottom:10px">What you will be able to do</h2>
+    <p>A pharmaceutical safety team is reading thousands of patient reviews. The team needs to identify drug names, diseases, symptoms and adverse reactions, and then connect a side effect to the medicine a patient mentioned. This session follows one review from raw text to structured evidence.</p>
+    <p>Session 7 used LSTMs and GRUs to preserve information across long sequences and generate a shorter sequence. Here the same sequence-modelling ideas serve a different task: instead of generating text, the model assigns a label to each token. A Bi-LSTM reads context in both directions, and a CRF helps choose a globally consistent label sequence.</p>
+  </div>
+  <ol class="outcomes">
+    <li>Explain NER as token-level sequence labelling and distinguish it from document classification and information extraction.</li>
+    <li>Compare dictionary, rule-based, machine-learning, deep-learning and hybrid NER.</li>
+    <li>Write and validate BIO tags for multiword entities.</li>
+    <li>Explain how a Bi-LSTM, a character CNN and a CRF each contribute to a Bi-LSTM-CRF tagger.</li>
+    <li>Follow a PyTorch implementation from data preparation to Viterbi decoding.</li>
+    <li>Use pretrained biomedical NER pipelines, and treat drug&ndash;problem pairs as candidate associations rather than causes.</li>
+  </ol>
+  <div class="call warn"><strong class="t">About the data</strong><p>The dataset in this session is a small, synthetic teaching dataset: 12 sentences and 64 tokens. It is not a real patient dataset, not clinical advice and not a benchmark. The training log and predictions shown here are the outputs printed by the lesson, and they demonstrate mechanics rather than real-world performance. The Stanza section shows how to call domain-specific pretrained NER pipelines where the package and model are available.</p></div>
+</section>
+
+<!-- 1 -->
+<section class="s" id="s1" data-title="Business case: reviews">
+  <div class="s-head"><span class="n">1</span><h2>The case: a mountain of reviews</h2><p>From classifying a review to locating the words that matter.</p></div>
+  <div class="prose">
+    <p>Meet Maya, an NLP engineer at a pharmaceutical safety team. The team receives reviews like this one:</p>
+  </div>
+  <blockquote class="pull">&ldquo;After taking Cardiox, I developed a severe headache and nausea. The doctor later diagnosed migraine.&rdquo;</blockquote>
+  <div class="prose">
+    <p>A human can spot the important details. A keyword counter cannot reliably tell which phrase is the <strong>drug</strong>, which phrases are <strong>symptoms or adverse reactions</strong>, which phrase is a <strong>disease</strong>, and which side effect is associated with which drug.</p>
+    <p>Maya&rsquo;s goal is not to classify the whole review as positive or negative. Her goal is <strong>information extraction</strong>: convert unstructured text into structured entities and relationships that analysts can review. If a review contains five sentences and only two contain a drug or symptom, the team should identify the exact words that matter rather than label the whole review.</p>
+  </div>
+  <div class="lab" id="caseLab"></div>
+  <div class="call warn"><strong class="t">Safety note</strong><p>Patient reviews can be noisy, incomplete or misleading. Extracted entities are signals for qualified review, not proof of causation or diagnosis.</p></div>
+  <figure class="fig"><img src="https://d2beiqkhq929f0.cloudfront.net/public_assets/assets/000/255/319/original/download_%2837%29.png?1795605954" alt="Illustration of extracting entities from a patient review" loading="lazy" onerror="this.closest('figure').remove()"></figure>
+</section>
+
+<!-- 2 -->
+<section class="s" id="s2" data-title="NER foundations">
+  <div class="s-head"><span class="n">2</span><h2>NER foundations: from words to useful evidence</h2><p>Spans, categories and where NER sits among related tasks.</p></div>
+  <div class="prose">
+    <p><strong>Named Entity Recognition (NER)</strong> locates spans of text and assigns categories to them. General-purpose categories include people, locations and organizations. In this pharmaceutical setting, useful domain categories include:</p>
+  </div>
+  <div class="two3" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+    <div><span class="mark">DRUG</span><p>A medicine or active ingredient.</p></div>
+    <div><span class="mark">DISEASE</span><p>A named disease or condition.</p></div>
+    <div><span class="mark">SYMPTOM</span><p>A reported symptom.</p></div>
+    <div><span class="mark">PROBLEM / ADVERSE_EVENT</span><p>A broader clinical problem or adverse reaction.</p></div>
+  </div>
+  <div class="prose">
+    <p>Example: <code>Patient reported nausea after taking Cardiox for migraine.</code> The labels below are illustrative. Real annotation guidelines must define whether a symptom and an adverse event are separate classes, how multiword phrases are tagged, and how overlapping spans are handled.</p>
+  </div>
+  <div class="tw"><table class="tbl"><thead><tr><th scope="col">Token / span</th><th scope="col">Illustrative label</th></tr></thead>
+    <tbody><tr><td>Patient</td><td class="m">O</td></tr><tr><td>nausea</td><td class="m">B-SYMPTOM</td></tr><tr><td>Cardiox</td><td class="m">B-DRUG</td></tr><tr><td>migraine</td><td class="m">B-DISEASE</td></tr></tbody></table></div>
+  <div class="lab" id="taskLab"></div>
+  <div class="prose">
+    <p><strong>Applications:</strong> adverse drug reaction surveillance, clinical-record search, drug safety review, medical literature mining, and structured evidence discovery.</p>
+  </div>
+  <div class="acc">
+    <details><summary>How is NER different from document classification?</summary><div class="ans"><p>Document classification labels an entire document; NER locates exact spans and assigns entity labels.</p></div></details>
+    <details><summary>What is information extraction?</summary><div class="ans"><p>It is the broader process of turning unstructured text into structured facts, often combining NER, normalization and relation extraction.</p></div></details>
+  </div>
+  <div class="quiz" data-quiz="q1"></div>
+</section>
+
+<!-- 3 -->
+<section class="s" id="s3" data-title="Four families of approaches">
+  <div class="s-head"><span class="n">3</span><h2>How can we recognize entities? Four families of approaches</h2><p>Maya compares them before choosing a model.</p></div>
+  <div class="lab" id="famLab"></div>
+  <div class="call"><strong class="t">Decision principle</strong><p>Choose the simplest approach that meets the task&rsquo;s coverage, accuracy, explainability and maintenance requirements.</p></div>
+  <figure class="fig"><img src="https://d2beiqkhq929f0.cloudfront.net/public_assets/assets/000/255/326/original/download_%2838%29.png?1795606502" alt="Diagram comparing four families of NER approaches" loading="lazy" onerror="this.closest('figure').remove()"></figure>
+  <h3 style="max-width:var(--prose);font-size:1.3rem;margin:1.6em 0 .5em">AI activity: choose an NER strategy</h3>
+  <div class="prose"><p>Ask the AI to recommend a first prototype for a small team with a limited labelled dataset. Then challenge its recommendation with one edge case: a drug name that is also an ordinary English word. Check whether the recommendation explains trade-offs rather than declaring one approach universally best.</p></div>
+  <div class="promptbox"><div class="ph"><span>Prompt 1</span><button class="btn ghost" type="button" data-copy="p1">Copy prompt</button></div><pre id="p1">We are building a pharmaceutical review triage system. Compare dictionary-based, rule-based, traditional machine-learning, deep-learning, and hybrid NER. For each, list strengths, failure modes, data requirements, and a realistic role in a human-reviewed safety workflow. Do not claim that extracted mentions prove a drug caused a symptom.</pre></div>
+</section>
+
+<!-- 4 -->
+<section class="s" id="s4" data-title="Sequence labelling and CRFs">
+  <div class="s-head"><span class="n">4</span><h2>Sequence labelling: why entity boundaries are difficult</h2><p>BIO tags, common challenges, and why a CRF.</p></div>
+  <div class="prose">
+    <p>NER is often formulated as <strong>sequence labelling</strong>. Given tokens <i>x</i><sub>1</sub>, <i>x</i><sub>2</sub>, &hellip;, <i>x</i><sub><i>n</i></sub>, predict labels <i>y</i><sub>1</sub>, <i>y</i><sub>2</sub>, &hellip;, <i>y</i><sub><i>n</i></sub>. In <strong>BIO tagging</strong>, <code>B-</code> marks the beginning of an entity, <code>I-</code> marks its inside or continuation, and <code>O</code> marks tokens outside any target entity. A multiword entity such as &ldquo;chronic kidney disease&rdquo; is tagged <code>B-DISEASE, I-DISEASE, I-DISEASE</code>.</p>
+  </div>
+  <div class="lab" id="bioLab"></div>
+  <h3 style="max-width:var(--prose);font-size:1.3rem;margin:1.6em 0 .5em">Common challenges</h3>
+  <div class="acc">
+    <details><summary>Boundary ambiguity</summary><div class="ans"><p>Is &ldquo;severe headache&rdquo; one symptom span, or is &ldquo;headache&rdquo; the entity and &ldquo;severe&rdquo; a modifier? The annotation policy must decide.</p></div></details>
+    <details><summary>Tag ambiguity</summary><div class="ans"><p>Is &ldquo;cold&rdquo; a disease, a temperature description, or an ordinary adjective?</p></div></details>
+    <details><summary>Label dependency</summary><div class="ans"><p>An <code>I-DRUG</code> tag should normally follow a <code>B-DRUG</code> or <code>I-DRUG</code>, not an unrelated <code>O</code>.</p></div></details>
+    <details><summary>Context</summary><div class="ans"><p>&ldquo;Apple&rdquo; may be an organization in one sentence and a fruit in another.</p></div></details>
+    <details><summary>Noisy user language</summary><div class="ans"><p>Misspellings, abbreviations, punctuation and informal expressions can make entity boundaries harder to identify.</p></div></details>
+  </div>
+  <h3 style="max-width:var(--prose);font-size:1.3rem;margin:1.6em 0 .5em">Why a CRF?</h3>
+  <div class="prose">
+    <p>A token classifier can choose the most likely label independently at each position, which can create illegal or unlikely transitions. A <strong>Conditional Random Field (CRF)</strong> scores the entire sequence by combining two kinds of score: <em>emission scores</em> (how compatible each label is with the token representation) and <em>transition scores</em> (how plausible one label is after another). The best output is the highest-scoring label sequence, not a collection of unrelated token decisions.</p>
+  </div>
+  <div class="lab" id="crfLab"></div>
+  <figure class="fig"><img src="https://d2beiqkhq929f0.cloudfront.net/public_assets/assets/000/255/328/original/download_%2839%29.png?1795606568" alt="Diagram of a CRF scoring label sequences" loading="lazy" onerror="this.closest('figure').remove()"></figure>
+  <div class="acc">
+    <details><summary>What does BIO tagging represent?</summary><div class="ans"><p>B marks the beginning of an entity, I continues it, and O marks tokens outside entities.</p></div></details>
+    <details><summary>Why use a CRF after a Bi-LSTM?</summary><div class="ans"><p>The Bi-LSTM provides contextual token representations; the CRF scores transitions and decodes a coherent full label sequence.</p></div></details>
+  </div>
+  <div class="quiz" data-quiz="q2"></div>
+</section>
+
+<!-- 5 -->
+<section class="s" id="s5" data-title="Deep-learning architecture">
+  <div class="s-head"><span class="n">5</span><h2>Deep-learning architecture: from context to a valid label path</h2><p>Connecting Session 7 to today&rsquo;s task.</p></div>
+  <div class="prose">
+    <p><strong>Why one direction is not enough.</strong> A left-to-right RNN mainly builds context from earlier tokens, but the meaning of a token can depend on what comes after it. In &ldquo;Jordan prescribed&hellip;&rdquo; versus &ldquo;Jordan reported&hellip;&rdquo;, context helps interpret the token.</p>
+    <p><strong>LSTM and Bi-LSTM.</strong> An LSTM uses gates and a cell state to help preserve useful information across time. A <strong>bidirectional LSTM</strong> runs one LSTM forward and another backward, then combines their representations, so each token representation can use left and right context.</p>
+  </div>
+  <div class="lab" id="biLab"></div>
+  <div class="prose">
+    <p><strong>Character-level CNN.</strong> A word may be rare or misspelled, but its character patterns can still be informative. A character CNN converts characters into vectors, applies convolution filters and pools features. These features can be combined with word embeddings and POS features.</p>
+    <p><strong>Bi-LSTM-CRF.</strong> A typical pipeline is:</p>
+  </div>
+  <div class="lab" id="pipeLab"></div>
+  <div class="prose">
+    <p>The CRF is not a replacement for the Bi-LSTM; it is the structured prediction layer on top of contextual representations.</p>
+    <p><strong>CRF feature functions (intuition).</strong> A linear-chain CRF uses feature functions to score the relationship between the observed input and a candidate label path. In this neural version, the Bi-LSTM emission score acts as a learned input-to-label compatibility score, while the trainable transition matrix scores adjacent label pairs. The total path score combines these terms, plus start and end scores.</p>
+  </div>
+  <figure class="fig"><img src="https://d2beiqkhq929f0.cloudfront.net/public_assets/assets/000/255/330/original/download_%2840%29.png?1795606615" alt="Diagram of a Bi-LSTM-CRF architecture" loading="lazy" onerror="this.closest('figure').remove()"></figure>
+  <div class="acc">
+    <details><summary>Why use a Bi-LSTM for NER?</summary><div class="ans"><p>It uses both left and right context when representing each token.</p></div></details>
+    <details><summary>What do character-level CNN features contribute?</summary><div class="ans"><p>They capture subword patterns such as prefixes and suffixes, which can help with rare or unseen terms.</p></div></details>
+  </div>
+  <div class="quiz" data-quiz="q3"></div>
+  <h3 style="max-width:var(--prose);font-size:1.3rem;margin:1.6em 0 .5em">AI activity: explain a model&rsquo;s decision</h3>
+  <div class="prose"><p>Ask the AI to propose BIO tags, then inspect whether it has labelled the full multiword spans consistently. Correct any invalid <code>I-</code> transition.</p></div>
+  <div class="promptbox"><div class="ph"><span>Prompt 2</span><button class="btn ghost" type="button" data-copy="p2">Copy prompt</button></div><pre id="p2">Explain how a Bi-LSTM-CRF could label the sentence "The patient stopped Medorin after dizziness and vomiting." Describe what context the forward and backward LSTMs provide, what the emission scores represent, and how CRF transition scores help produce a consistent BIO sequence. Use cautious language: do not infer medical causality.</pre></div>
+</section>
+
+<!-- 6 -->
+<section class="s" id="s6" data-title="Build a Bi-LSTM-CRF in PyTorch">
+  <div class="s-head"><span class="n">6</span><h2>Build a small NER model from scratch with PyTorch</h2><p>From dataset exploration to Viterbi decoding.</p></div>
+  <div class="prose">
+    <p>The implementation explores an annotated dataset, defines POS and BIO labels, groups tokens into sentences, builds vocabularies, encodes and pads sequences, then trains a Bi-LSTM-CRF model and decodes label sequences. Only <strong>PyTorch</strong> is used for the neural model; pandas and scikit-learn handle the data and a train/validation split. The sample is intentionally small and synthetic so the architecture runs on a classroom CPU. It demonstrates the mechanics, not real-world clinical performance.</p>
+  </div>
+  <details class="code"><summary>View the code: imports and setup</summary>
+<pre>import random, math, re
+import matplotlib.pyplot as plt
+from collections import Counter
+import pandas as pd
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from sklearn.model_selection import train_test_split
+
+SEED = 42
+random.seed(SEED)
+torch.manual_seed(SEED)
+DEVICE = torch.device(&quot;cuda&quot; if torch.cuda.is_available() else &quot;cpu&quot;)
+print(&quot;PyTorch:&quot;, torch.__version__)
+print(&quot;Device:&quot;, DEVICE)</pre>
+    <div class="res"><b>Output printed in the lesson</b>PyTorch: 2.14.1+cpu
+Device: cpu</div>
+  </details>
+
+  <h3 id="s61" style="max-width:var(--prose);font-size:1.4rem;margin:1.8em 0 .5em">Explore the annotated data</h3>
+  <div class="prose">
+    <p>Each row is one token with its POS tag and BIO entity label. Each sentence is stored as an ordered list of <code>(token, POS tag, BIO label)</code> tuples, and a <code>sentence_id</code> keeps token order and sentence boundaries intact. If individual tokens were shuffled, the model would lose the order that NER depends on. The POS tags are kept for inspection; the compact model below uses token embeddings and a Bi-LSTM, and POS or character features can be concatenated in a larger model. In a production dataset, annotations should follow a written guideline and be reviewed for consistency.</p>
+  </div>
+  <div class="lab" id="dataLab"></div>
+  <details class="code"><summary>View the code: data</summary>
+<pre>sentences = [
+    [(&quot;Patient&quot;,&quot;NOUN&quot;,&quot;O&quot;),(&quot;reported&quot;,&quot;VERB&quot;,&quot;O&quot;),(&quot;nausea&quot;,&quot;NOUN&quot;,&quot;B-SYMPTOM&quot;),(&quot;after&quot;,&quot;ADP&quot;,&quot;O&quot;),(&quot;taking&quot;,&quot;VERB&quot;,&quot;O&quot;),(&quot;Cardiox&quot;,&quot;PROPN&quot;,&quot;B-DRUG&quot;)],
+    [(&quot;Medorin&quot;,&quot;PROPN&quot;,&quot;B-DRUG&quot;),(&quot;may&quot;,&quot;AUX&quot;,&quot;O&quot;),(&quot;cause&quot;,&quot;VERB&quot;,&quot;O&quot;),(&quot;dizziness&quot;,&quot;NOUN&quot;,&quot;B-SYMPTOM&quot;)],
+    [(&quot;Severe&quot;,&quot;ADJ&quot;,&quot;O&quot;),(&quot;headache&quot;,&quot;NOUN&quot;,&quot;B-SYMPTOM&quot;),(&quot;followed&quot;,&quot;VERB&quot;,&quot;O&quot;),(&quot;the&quot;,&quot;DET&quot;,&quot;O&quot;),(&quot;use&quot;,&quot;NOUN&quot;,&quot;O&quot;),(&quot;of&quot;,&quot;ADP&quot;,&quot;O&quot;),(&quot;Novera&quot;,&quot;PROPN&quot;,&quot;B-DRUG&quot;)],
+    [(&quot;The&quot;,&quot;DET&quot;,&quot;O&quot;),(&quot;patient&quot;,&quot;NOUN&quot;,&quot;O&quot;),(&quot;has&quot;,&quot;VERB&quot;,&quot;O&quot;),(&quot;migraine&quot;,&quot;NOUN&quot;,&quot;B-DISEASE&quot;)],
+    [(&quot;Cardiox&quot;,&quot;PROPN&quot;,&quot;B-DRUG&quot;),(&quot;was&quot;,&quot;AUX&quot;,&quot;O&quot;),(&quot;stopped&quot;,&quot;VERB&quot;,&quot;O&quot;),(&quot;because&quot;,&quot;SCONJ&quot;,&quot;O&quot;),(&quot;of&quot;,&quot;ADP&quot;,&quot;O&quot;),(&quot;vomiting&quot;,&quot;NOUN&quot;,&quot;B-SYMPTOM&quot;)],
+    [(&quot;Aspiron&quot;,&quot;PROPN&quot;,&quot;B-DRUG&quot;),(&quot;and&quot;,&quot;CCONJ&quot;,&quot;O&quot;),(&quot;Medorin&quot;,&quot;PROPN&quot;,&quot;B-DRUG&quot;),(&quot;were&quot;,&quot;AUX&quot;,&quot;O&quot;),(&quot;mentioned&quot;,&quot;VERB&quot;,&quot;O&quot;)],
+    [(&quot;The&quot;,&quot;DET&quot;,&quot;O&quot;),(&quot;report&quot;,&quot;NOUN&quot;,&quot;O&quot;),(&quot;mentions&quot;,&quot;VERB&quot;,&quot;O&quot;),(&quot;diabetes&quot;,&quot;NOUN&quot;,&quot;B-DISEASE&quot;),(&quot;and&quot;,&quot;CCONJ&quot;,&quot;O&quot;),(&quot;fatigue&quot;,&quot;NOUN&quot;,&quot;B-SYMPTOM&quot;)],
+    [(&quot;Novera&quot;,&quot;PROPN&quot;,&quot;B-DRUG&quot;),(&quot;was&quot;,&quot;AUX&quot;,&quot;O&quot;),(&quot;associated&quot;,&quot;VERB&quot;,&quot;O&quot;),(&quot;with&quot;,&quot;ADP&quot;,&quot;O&quot;),(&quot;rash&quot;,&quot;NOUN&quot;,&quot;B-SYMPTOM&quot;)],
+    [(&quot;Patient&quot;,&quot;NOUN&quot;,&quot;O&quot;),(&quot;described&quot;,&quot;VERB&quot;,&quot;O&quot;),(&quot;chest&quot;,&quot;NOUN&quot;,&quot;B-SYMPTOM&quot;),(&quot;pain&quot;,&quot;NOUN&quot;,&quot;I-SYMPTOM&quot;)],
+    [(&quot;Chronic&quot;,&quot;ADJ&quot;,&quot;B-DISEASE&quot;),(&quot;kidney&quot;,&quot;NOUN&quot;,&quot;I-DISEASE&quot;),(&quot;disease&quot;,&quot;NOUN&quot;,&quot;I-DISEASE&quot;),(&quot;was&quot;,&quot;AUX&quot;,&quot;O&quot;),(&quot;noted&quot;,&quot;VERB&quot;,&quot;O&quot;)],
+    [(&quot;Medorin&quot;,&quot;PROPN&quot;,&quot;B-DRUG&quot;),(&quot;was&quot;,&quot;AUX&quot;,&quot;O&quot;),(&quot;listed&quot;,&quot;VERB&quot;,&quot;O&quot;),(&quot;in&quot;,&quot;ADP&quot;,&quot;O&quot;),(&quot;the&quot;,&quot;DET&quot;,&quot;O&quot;),(&quot;record&quot;,&quot;NOUN&quot;,&quot;O&quot;)],
+    [(&quot;The&quot;,&quot;DET&quot;,&quot;O&quot;),(&quot;review&quot;,&quot;NOUN&quot;,&quot;O&quot;),(&quot;describes&quot;,&quot;VERB&quot;,&quot;O&quot;),(&quot;itching&quot;,&quot;NOUN&quot;,&quot;B-SYMPTOM&quot;),(&quot;and&quot;,&quot;CCONJ&quot;,&quot;O&quot;),(&quot;rash&quot;,&quot;NOUN&quot;,&quot;B-SYMPTOM&quot;)]
+]
+
+rows = []
+for sid, sent in enumerate(sentences):
+    for token, pos, tag in sent:
+        rows.append({&quot;sentence_id&quot;: sid, &quot;token&quot;: token, &quot;pos&quot;: pos, &quot;tag&quot;: tag})
+df = pd.DataFrame(rows)
+display(df.head(12))
+print(&quot;Sentences:&quot;, df.sentence_id.nunique(), &quot;| Tokens:&quot;, len(df))
+print(&quot;BIO label counts:\n&quot;, df.tag.value_counts())
+
+# Inspect sentence-level examples and label distributions.
+for sid in range(3):
+    part = df[df.sentence_id == sid]
+    print(&quot; &quot;.join(part.token), &quot;=&gt;&quot;, &quot; &quot;.join(part.tag))</pre>
+    <div class="res"><b>Output printed in the lesson</b>Sentences: 12 | Tokens: 64
+BIO label counts:
+ tag
+O            41
+B-SYMPTOM     9
+B-DRUG        8
+B-DISEASE     3
+I-DISEASE     2
+I-SYMPTOM     1
+Name: count, dtype: int64
+
+Patient reported nausea after taking Cardiox => O O B-SYMPTOM O O B-DRUG
+Medorin may cause dizziness => B-DRUG O O B-SYMPTOM
+Severe headache followed the use of Novera => O B-SYMPTOM O O O O B-DRUG</div>
+  </details>
+
+  <h3 id="s62" style="max-width:var(--prose);font-size:1.4rem;margin:1.8em 0 .5em">Vocabularies, encoding and padding</h3>
+  <div class="prose">
+    <p>Special IDs are reserved for padding and unknown tokens, and the target vocabulary holds the BIO labels. The data is split by sentence <em>before</em> fitting vocabularies, to avoid leaking validation tokens into the training vocabulary. Padding makes sequences the same length, and a Boolean mask marks real tokens so padded positions are ignored.</p>
+  </div>
+  <div class="lab" id="encLab"></div>
+  <details class="code"><summary>View the code: split, vocabulary and encoding</summary>
+<pre>train_sents, val_sents = train_test_split(sentences, test_size=0.25, random_state=SEED)
+
+PAD = &quot;&lt;PAD&gt;&quot;
+UNK = &quot;&lt;UNK&gt;&quot;
+word_counts = Counter(tok.lower() for sent in train_sents for tok,_,_ in sent)
+word2id = {PAD: 0, UNK: 1}
+for word, _ in word_counts.most_common():
+    if word not in word2id:
+        word2id[word] = len(word2id)
+
+labels = [&quot;O&quot;, &quot;B-DRUG&quot;, &quot;I-DRUG&quot;, &quot;B-DISEASE&quot;, &quot;I-DISEASE&quot;, &quot;B-SYMPTOM&quot;, &quot;I-SYMPTOM&quot;]
+tag2id = {tag:i for i,tag in enumerate(labels)}
+id2tag = {i:tag for tag,i in tag2id.items()}
+
+MAX_LEN = max(len(s) for s in sentences)
+
+def encode_sentence(sent):
+    x = [word2id.get(tok.lower(), word2id[UNK]) for tok,_,_ in sent]
+    y = [tag2id[tag] for _,_,tag in sent]
+    length = len(x)
+    x += [word2id[PAD]] * (MAX_LEN - length)
+    y += [tag2id[&quot;O&quot;]] * (MAX_LEN - length)
+    mask = [1] * length + [0] * (MAX_LEN - length)
+    return torch.tensor(x), torch.tensor(y), torch.tensor(mask, dtype=torch.bool)
+
+train_data = [encode_sentence(s) for s in train_sents]
+val_data = [encode_sentence(s) for s in val_sents]
+print(&quot;Vocabulary size:&quot;, len(word2id), &quot;| Label count:&quot;, len(tag2id), &quot;| Padded length:&quot;, MAX_LEN)
+print(&quot;Example encoded sentence:&quot;, train_data[0][0].tolist())</pre>
+    <div class="res"><b>Output printed in the lesson</b>Vocabulary size: 38 | Label count: 7 | Padded length: 7
+Example encoded sentence: [4, 10, 11, 12, 0, 0, 0]</div>
+  </details>
+
+  <h3 id="s63" style="max-width:var(--prose);font-size:1.4rem;margin:1.8em 0 .5em">The linear-chain CRF in three steps</h3>
+  <div class="prose">
+    <p>For a label path <i>y</i> and emissions <i>E</i>, the CRF score is the sum of token emission scores and transition scores. Training maximizes the log-likelihood of the gold sequence, and decoding uses the Viterbi algorithm to find the highest-scoring path. The teaching implementation keeps the dynamic-programming steps explicit and uses a start state and an end state.</p>
+  </div>
+  <div class="lab" id="stepLab"></div>
+  <details class="code"><summary>View the code: Step 1, transitions and the gold-path score</summary>
+<pre>class LinearChainCRF(nn.Module):
+    def __init__(self, num_tags):
+        super().__init__()
+        self.num_tags = num_tags
+        # Each entry scores a transition from previous_tag -&gt; current_tag.
+        self.transitions = nn.Parameter(torch.empty(num_tags, num_tags))
+        self.start_transitions = nn.Parameter(torch.empty(num_tags))
+        self.end_transitions = nn.Parameter(torch.empty(num_tags))
+        nn.init.uniform_(self.transitions, -0.1, 0.1)
+        nn.init.uniform_(self.start_transitions, -0.1, 0.1)
+        nn.init.uniform_(self.end_transitions, -0.1, 0.1)
+
+    def _gold_score(self, emissions, tags, mask):
+        # Score the known, gold-standard label path.
+        batch, seq_len, _ = emissions.shape
+        score = self.start_transitions[tags[:, 0]]
+        score += emissions[:, 0].gather(1, tags[:, 0].unsqueeze(1)).squeeze(1)
+        for t in range(1, seq_len):
+            active = mask[:, t]
+            trans = self.transitions[tags[:, t-1], tags[:, t]]
+            emit = emissions[:, t].gather(1, tags[:, t].unsqueeze(1)).squeeze(1)
+            score += (trans + emit) * active
+        last_idx = mask.long().sum(1) - 1
+        last_tags = tags.gather(1, last_idx.unsqueeze(1)).squeeze(1)
+        score += self.end_transitions[last_tags]
+        return score</pre>
+  </details>
+  <details class="code"><summary>View the code: Step 2, log-partition and negative log-likelihood</summary>
+<pre>def _log_partition(self, emissions, mask):
+    # Sum the scores of all possible valid paths in log space.
+    batch, seq_len, num_tags = emissions.shape
+    alpha = self.start_transitions + emissions[:, 0]
+    for t in range(1, seq_len):
+        scores = alpha.unsqueeze(2) + self.transitions.unsqueeze(0) + emissions[:, t].unsqueeze(1)
+        next_alpha = torch.logsumexp(scores, dim=1)
+        alpha = torch.where(mask[:, t].unsqueeze(1), next_alpha, alpha)
+    return torch.logsumexp(alpha + self.end_transitions, dim=1)
+
+def neg_log_likelihood(self, emissions, tags, mask):
+    # Negative log-likelihood = all-path score minus gold-path score.
+    return (self._log_partition(emissions, mask) - self._gold_score(emissions, tags, mask)).mean()
+
+LinearChainCRF._log_partition = _log_partition
+LinearChainCRF.neg_log_likelihood = neg_log_likelihood</pre>
+  </details>
+  <details class="code"><summary>View the code: Step 3, Viterbi decoding</summary>
+<pre>@torch.no_grad()
+def decode(self, emissions, mask):
+    # Viterbi decoding: keep the best previous tag at each time step.
+    batch, seq_len, _ = emissions.shape
+    paths = []
+    for b in range(batch):
+        length = int(mask[b].sum().item())
+        score = self.start_transitions + emissions[b, 0]
+        backpointers = []
+        for t in range(1, length):
+            candidates = score.unsqueeze(1) + self.transitions
+            best_score, best_prev = candidates.max(0)
+            score = best_score + emissions[b, t]
+            backpointers.append(best_prev)
+        score = score + self.end_transitions
+        best_last = int(score.argmax().item())
+        path = [best_last]
+        for bp in reversed(backpointers):
+            best_last = int(bp[best_last].item())
+            path.append(best_last)
+        paths.append(list(reversed(path)))
+    return paths
+
+LinearChainCRF.decode = decode</pre>
+  </details>
+  <div class="call"><strong class="t">Checkpoint</strong><p>Emission scores answer &ldquo;How well does this tag fit this token?&rdquo; Transition scores answer &ldquo;How well does this tag follow the previous tag?&rdquo; The CRF combines both.</p></div>
+
+  <h3 id="s64" style="max-width:var(--prose);font-size:1.4rem;margin:1.8em 0 .5em">The Bi-LSTM-CRF model</h3>
+  <div class="prose">
+    <p>The model embeds each token, processes the sequence in both directions, projects each contextual representation into label emission scores, and uses the CRF for sequence-level decoding. <code>bidirectional=True</code> means two LSTM directions are combined, <code>classifier</code> maps the combined hidden representation to tag scores, and <code>crf</code> then evaluates the sequence as a whole.</p>
+  </div>
+  <div class="lab" id="modelLab"></div>
+  <details class="code"><summary>View the code: the model</summary>
+<pre>class BiLSTMCRF(nn.Module):
+    def __init__(self, vocab_size, num_tags, embedding_dim=48, hidden_dim=64, pad_id=0):
+        super().__init__()
+        self.embedding = nn.Embedding(vocab_size, embedding_dim, padding_idx=pad_id)
+        self.encoder = nn.LSTM(
+            embedding_dim, hidden_dim // 2, batch_first=True,
+            bidirectional=True
+        )
+        self.dropout = nn.Dropout(0.2)
+        self.classifier = nn.Linear(hidden_dim, num_tags)
+        self.crf = LinearChainCRF(num_tags)
+
+    def emissions(self, tokens):
+        emb = self.embedding(tokens)
+        hidden, _ = self.encoder(emb)
+        return self.classifier(self.dropout(hidden))
+
+    def loss(self, tokens, tags, mask):
+        return self.crf.neg_log_likelihood(self.emissions(tokens), tags, mask)
+
+    def predict(self, tokens, mask):
+        return self.crf.decode(self.emissions(tokens), mask)
+
+model = BiLSTMCRF(len(word2id), len(tag2id)).to(DEVICE)
+print(model)</pre>
+    <div class="res"><b>Output printed in the lesson</b>BiLSTMCRF(
+  (embedding): Embedding(38, 48, padding_idx=0)
+  (encoder): LSTM(48, 32, batch_first=True, bidirectional=True)
+  (dropout): Dropout(p=0.2, inplace=False)
+  (classifier): Linear(in_features=64, out_features=7, bias=True)
+  (crf): LinearChainCRF()
+)</div>
+  </details>
+
+  <h3 id="s65" style="max-width:var(--prose);font-size:1.4rem;margin:1.8em 0 .5em">Train and validate</h3>
+  <div class="prose">
+    <p>Training uses a tiny synthetic set for demonstration, so memorization is likely and the resulting score says nothing about deployment performance. In every batch the loop enables training behaviour, clears old gradients, computes the CRF negative log-likelihood, backpropagates, clips gradients (maximum norm 1.0) and updates the parameters. The mean training loss is recorded after each epoch.</p>
+  </div>
+  <div class="lab" id="trainLab"></div>
+  <details class="code"><summary>View the code: training loop</summary>
+<pre>def batchify(items):
+    # Stack individual padded sentences into one batch tensor.
+    x = torch.stack([z[0] for z in items]).to(DEVICE)
+    y = torch.stack([z[1] for z in items]).to(DEVICE)
+    m = torch.stack([z[2] for z in items]).to(DEVICE)
+    return x, y, m
+
+optimizer = optim.Adam(model.parameters(), lr=0.01)
+EPOCHS = 35
+loss_history = []
+
+for epoch in range(EPOCHS):
+    model.train()
+    random.shuffle(train_data)
+    total = 0.0
+
+    for start in range(0, len(train_data), 4):
+        batch = batchify(train_data[start:start+4])
+        optimizer.zero_grad()
+        loss = model.loss(*batch)
+        loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+        optimizer.step()
+        total += loss.item()
+
+    mean_loss = total / max(1, math.ceil(len(train_data) / 4))
+    loss_history.append(mean_loss)
+
+    if (epoch + 1) % 5 == 0:
+        print(f&quot;Epoch {epoch+1:02d} | mean batch loss: {mean_loss:.3f}&quot;)</pre>
+    <div class="res"><b>Output printed in the lesson</b>Epoch 05 | mean batch loss: 2.570
+Epoch 10 | mean batch loss: 0.088
+Epoch 15 | mean batch loss: 0.009
+Epoch 20 | mean batch loss: 0.005
+Epoch 25 | mean batch loss: 0.002
+Epoch 30 | mean batch loss: 0.002
+Epoch 35 | mean batch loss: 0.002</div>
+  </details>
+  <div class="prose">
+    <p>A flat curve can indicate that learning has stalled; a falling training curve with poor validation results can indicate overfitting. Here the training loss falls, but this does not prove the model generalizes to new patient reviews. A real project needs a much larger dataset, validation loss and entity-level metrics.</p>
+  </div>
+
+  <h3 id="s66" style="max-width:var(--prose);font-size:1.4rem;margin:1.8em 0 .5em">Predict a label sequence</h3>
+  <div class="prose">
+    <p><code>model.eval()</code> switches off training-only behaviour such as dropout, and <code>predict()</code> asks the CRF to decode the best tag path. Printing each token next to its gold and predicted label lets mistakes be inspected rather than hidden inside one accuracy number.</p>
+  </div>
+  <div class="lab" id="predLab"></div>
+  <details class="code"><summary>View the code: inference</summary>
+<pre>model.eval()
+x, y, mask = batchify(val_data)
+pred_paths = model.predict(x, mask)
+
+for row_idx, sent in enumerate(val_sents):
+    print(&quot;\nTEXT:&quot;, &quot; &quot;.join(tok for tok,_,_ in sent))
+    pred = pred_paths[row_idx]
+    gold = y[row_idx][:len(sent)].tolist()
+    for (tok, pos, _), gold_id, pred_id in zip(sent, gold, pred):
+        print(f&quot;{tok:14s} POS={pos:6s} gold={id2tag[gold_id]:12s} pred={id2tag[pred_id]}&quot;)</pre>
+  </details>
+
+  <h3 style="max-width:var(--prose);font-size:1.3rem;margin:1.6em 0 .5em">What a production training dataset would require</h3>
+  <div class="acc">
+    <details><summary>Dataset exploration and sentence grouping</summary><div class="ans"><p>Inspect source, sentence boundaries, tokenization, POS tags, entity labels and label frequencies. Preserve the order of tokens and their sentence or document IDs.</p></div></details>
+    <details><summary>Vocabulary, tokenization, padding and encoding</summary><div class="ans"><p>Define word and optional character vocabularies using training data. Keep token and label alignment, mask padding so it does not contribute to the loss, and map tokens and BIO labels to integer IDs.</p></div></details>
+    <details><summary>Training, CRF potentials and prediction</summary><div class="ans"><p>Optimize Bi-LSTM emissions and CRF sequence likelihood while monitoring validation loss and entity-level metrics. Learn transition scores between labels, including start and end transitions, and use Viterbi decoding to select the highest-scoring label path.</p></div></details>
+    <details><summary>Extension: POS and character features</summary><div class="ans"><p>Add POS embeddings and a character-CNN vector to each word embedding before the Bi-LSTM. The core demonstration leaves these out to stay light on CPU.</p></div></details>
+    <details><summary>Why does the CRF code need a mask?</summary><div class="ans"><p>Sentences are padded to one length, and the mask lets the gold-path score and the log-partition ignore padded positions.</p></div></details>
+  </div>
+</section>
+
+<!-- 7 -->
+<section class="s" id="s7" data-title="Biomedical NER with Stanza">
+  <div class="s-head"><span class="n">7</span><h2>Biomedical NER using Stanza: i2b2 and BC5CDR</h2><p>Pretrained, domain-specific pipelines.</p></div>
+  <div class="prose">
+    <p>General-purpose NER models may struggle with specialized medical terminology such as drug names, diseases, symptoms and clinical problems. Biomedical NER models are trained on domain-specific datasets, which makes them better suited to these tasks. <strong>Stanza</strong>, a Python NLP library, offers pretrained models for two such resources.</p>
+  </div>
+  <div class="tw"><table class="tbl">
+    <thead><tr><th scope="col">Resource</th><th scope="col">What it targets</th><th scope="col">Text style</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">i2b2</th><td>Clinical concepts such as problems, tests and treatments</td><td>Clinical notes</td></tr>
+      <tr><th scope="row">BC5CDR</th><td>Chemical and disease mentions, and their relations</td><td>Scientific literature abstracts</td></tr>
+    </tbody></table></div>
+  <div class="prose"><p>The label sets and text styles differ, so the models are not interchangeable without checking the task definition. The workflow is: install and import Stanza, download and configure a pretrained model, extract entities from sample text, then compare the outputs. Stanza needs an active internet connection to download model resources.</p></div>
+  <div class="lab" id="stanzaLab"></div>
+  <details class="code"><summary>View the code: Example A, i2b2 clinical NER</summary>
+<pre>stanza.download(&quot;en&quot;, package=&quot;mimic&quot;, processors={&quot;ner&quot;: &quot;i2b2&quot;})
+nlp_i2b2 = stanza.Pipeline(
+    &quot;en&quot;, package=&quot;mimic&quot;,
+    processors={&quot;ner&quot;: &quot;i2b2&quot;}, verbose=False
+)
+clinical_doc = nlp_i2b2(
+    &quot;The patient had a sore throat and was treated with Cepacol lozenges.&quot;
+)
+for ent in clinical_doc.entities:
+    print(ent.text, ent.type)</pre>
+    <div class="res"><b>Output printed in the lesson</b>The printed output shows only the model-download log: a package table (tokenize mimic_nocharlm, pos mimic_charlm, lemma mimic_nocharlm, depparse mimic_charlm, ner i2b2, pretrain mimic, backward and forward charlm mimic). The entity lines are not part of the captured output.</div>
+  </details>
+  <details class="code"><summary>View the code: Example B, BC5CDR biomedical NER</summary>
+<pre>stanza.download(&quot;en&quot;, processors={&quot;ner&quot;: &quot;bc5cdr&quot;})
+nlp_bc5cdr = stanza.Pipeline(
+    &quot;en&quot;, processors={&quot;ner&quot;: &quot;bc5cdr&quot;}, verbose=False
+)
+bio_doc = nlp_bc5cdr(
+    &quot;Aspirin was studied in patients with inflammatory disease.&quot;
+)
+for ent in bio_doc.entities:
+    print(ent.text, ent.type)</pre>
+    <div class="res"><b>Output printed in the lesson</b>The printed output shows only the model-download log: a package table that includes ner bc5cdr and the pubmed and biomed resources. The entity lines are not part of the captured output.</div>
+  </details>
+  <div class="call"><strong class="t">Do not treat the model name as a guarantee</strong><p>Check the model card and documentation for the training corpus and annotation schema, the entity types supported, the language and domain, licensing and intended use, and the evaluation data and known limitations.</p></div>
+  <figure class="fig"><img src="https://d2beiqkhq929f0.cloudfront.net/public_assets/assets/000/255/331/original/download_%2841%29.png?1795606671" alt="Diagram comparing i2b2 and BC5CDR biomedical NER resources" loading="lazy" onerror="this.closest('figure').remove()"></figure>
+  <div class="quiz" data-quiz="q4"></div>
+</section>
+
+<!-- 8 -->
+<section class="s" id="s8" data-title="Drug and side-effect extraction">
+  <div class="s-head"><span class="n">8</span><h2>Drug and side-effect extraction: from mentions to associations</h2><p>NER finds mentions; relations need more care.</p></div>
+  <div class="prose">
+    <p>NER identifies entity mentions. The safety team now wants a structured dataset that connects a drug mention to a nearby problem or symptom mention.</p>
+  </div>
+  <div class="lab" id="flowLab"></div>
+  <div class="prose">
+    <p>The illustrative output below is synthetic. Co-occurrence is not proof of causation. A phrase like &ldquo;no nausea after Cardiox&rdquo; contains both mentions but expresses negation, and time, dosage, other medicines and patient context can also matter.</p>
+  </div>
+  <div class="tw"><table class="tbl"><thead><tr><th scope="col">Review ID</th><th scope="col">Drug mention</th><th scope="col">Problem mention</th><th scope="col">Evidence</th></tr></thead><tbody>
+    <tr><td class="m">R-001</td><td>Cardiox</td><td>nausea</td><td>&ldquo;nausea after taking Cardiox&rdquo;</td></tr>
+    <tr><td class="m">R-002</td><td>Medorin</td><td>dizziness</td><td>&ldquo;Medorin may cause dizziness&rdquo;</td></tr>
+    <tr><td class="m">R-003</td><td>Novera</td><td>rash</td><td>&ldquo;Novera was associated with rash&rdquo;</td></tr></tbody></table></div>
+  <details class="code"><summary>View the code: a small extraction demonstration</summary>
+<pre>toy_mentions = [
+    {&quot;review_id&quot;:&quot;R-001&quot;,&quot;text&quot;:&quot;nausea after taking Cardiox&quot;,&quot;drug&quot;:&quot;Cardiox&quot;,&quot;problem&quot;:&quot;nausea&quot;},
+    {&quot;review_id&quot;:&quot;R-002&quot;,&quot;text&quot;:&quot;Medorin may cause dizziness&quot;,&quot;drug&quot;:&quot;Medorin&quot;,&quot;problem&quot;:&quot;dizziness&quot;},
+    {&quot;review_id&quot;:&quot;R-003&quot;,&quot;text&quot;:&quot;Novera was associated with rash&quot;,&quot;drug&quot;:&quot;Novera&quot;,&quot;problem&quot;:&quot;rash&quot;},
+]
+drug_problem_df = pd.DataFrame(toy_mentions)
+display(drug_problem_df)
+print(&quot;\nCandidate problem counts:&quot;)
+display(drug_problem_df.groupby(&quot;problem&quot;).size().reset_index(name=&quot;candidate_mentions&quot;))</pre>
+    <div class="res"><b>Output printed in the lesson</b>  review_id                             text     drug    problem
+0     R-001      nausea after taking Cardiox  Cardiox     nausea
+1     R-002      Medorin may cause dizziness  Medorin  dizziness
+2     R-003  Novera was associated with rash   Novera       rash
+
+Candidate problem counts:
+
+     problem  candidate_mentions
+0  dizziness                   1
+1     nausea                   1
+2       rash                   1</div>
+  </details>
+  <div class="call warn"><strong class="t">This is a candidate extractor only</strong><p>A production relation extractor must account for sentence boundaries, dependency structure, negation, speculation, experiencer, temporality, and whether the text actually asserts a relation.</p></div>
+  <div class="lab" id="auditLab"></div>
+  <h3 style="max-width:var(--prose);font-size:1.3rem;margin:1.6em 0 .5em">AI activity: audit an extracted association</h3>
+  <div class="prose"><p>Ask the AI to propose a structured schema with fields for drug, problem, negation, uncertainty, evidence sentence and review ID. Challenge it on the second snippet.</p></div>
+  <div class="promptbox"><div class="ph"><span>Prompt 3</span><button class="btn ghost" type="button" data-copy="p3">Copy prompt</button></div><pre id="p3">Review these synthetic snippets: (1) "I had nausea after starting Cardiox." (2) "I did not have nausea while taking Cardiox." (3) "My doctor warned that Cardiox might cause dizziness." For each, identify drug and problem mentions, detect negation or uncertainty, and state whether a simple co-occurrence rule would be misleading. Do not make a medical conclusion.</pre></div>
+  <div class="acc">
+    <details><summary>Why might generic NER fail on pharmaceutical text?</summary><div class="ans"><p>Its training data and label schema may not cover specialized drug, disease and clinical terminology.</p></div></details>
+    <details><summary>Does frequent co-occurrence of a drug and symptom prove causation?</summary><div class="ans"><p>No. It is a candidate association that needs contextual checks and qualified review.</p></div></details>
+  </div>
+  <div class="quiz" data-quiz="q5"></div>
+</section>
+
+<!-- 9 -->
+<section class="s" id="s9" data-title="Scope for improvement">
+  <div class="s-head"><span class="n">9</span><h2>Scope for improvement: BioBERT and knowledge graphs</h2><p>Looking beyond entity recognition.</p></div>
+  <div class="two3" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+    <div><span class="mark">BioBERT</span><p>Adapts BERT-style language representations to biomedical text and can support biomedical NER and relation-extraction tasks. Compared with a Bi-LSTM-CRF trained from scratch, a pretrained language model can bring richer contextual representations, but it still needs task-appropriate data, evaluation and careful deployment.</p></div>
+    <div><span class="mark">Knowledge graphs</span><p>Represent entities and their relationships as nodes and edges. A graph can connect drugs, diseases, symptoms, treatments, evidence sources and literature, and can support structured search and question answering, but only if entity normalization and relationship quality are trustworthy.</p></div>
+  </div>
+  <div class="lab" id="kgLab"></div>
+</section>
+
+<!-- 10 -->
+<section class="s" id="s10" data-title="Takeaways and next session">
+  <div class="s-head"><span class="n">10</span><h2>Conclusion</h2><p>What this session established.</p></div>
+  <ul class="tasks">
+    <li>NER finds entity spans and assigns labels; it is a sequence-labelling task.</li>
+    <li>BIO tags represent entity boundaries and continuation.</li>
+    <li>Dictionary and rule-based, traditional ML, deep-learning and hybrid approaches have different trade-offs.</li>
+    <li>A Bi-LSTM uses context from both directions; character CNNs can capture subword patterns.</li>
+    <li>A CRF scores label transitions and decodes a coherent sequence.</li>
+    <li>The PyTorch implementation covers dataset exploration, sentence grouping, vocabulary creation, tokenization, padding, encoding, Bi-LSTM emissions, CRF potentials, training and sequence prediction.</li>
+    <li>Biomedical pretrained NER can improve domain fit, but the model&rsquo;s corpus and label schema must match the task.</li>
+    <li>Drug&ndash;problem co-occurrence is a candidate association, not proof of causation.</li>
+    <li>BioBERT and knowledge graphs are natural directions for richer biomedical extraction.</li>
+  </ul>
+  <div class="next">
+    <h3>Next: learning where to look, attention for aspect-based sentiment</h3>
+    <p>Today the question was &ldquo;Which entities appear in this text?&rdquo; Next the question is &ldquo;Which words should the model focus on for this particular aspect?&rdquo; Session 9 introduces attention mechanisms and uses them for aspect-based sentiment analysis across laptop, restaurant and MAMS reviews, predicting aspect-specific sentiment for aspects such as &ldquo;battery&rdquo; or &ldquo;service&rdquo;.</p>
+    <p class="q">In one sentence, how does NER differ from attention-based aspect sentiment analysis?</p>
+    <div class="tiles"><span class="tile">Attention</span><span class="tile">Aspect-based sentiment</span><span class="tile">Laptop, restaurant and MAMS reviews</span></div>
+  </div>
+</section>
+
+</main>
+</div>
+
+<footer class="site"><div class="in"><b>Natural Language Processing 8 post read</b><span>Finding the needles: Bi-LSTM-CRF and biomedical NER</span></div></footer>
+
+<script>
+(function(){
+"use strict";
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
+function el(tag,attrs,...kids){
+  const n=document.createElement(tag);
+  if(attrs)for(const k in attrs){
+    const v=attrs[k]; if(v==null||v===false)continue;
+    if(k==="class")n.className=v; else if(k==="html")n.innerHTML=v;
+    else if(k.startsWith("on"))n.addEventListener(k.slice(2),v);
+    else if(k==="style")n.style.cssText=v; else n.setAttribute(k,v===true?"":v);
+  }
+  kids.flat().forEach(c=>{if(c==null||c===false)return;n.append(c.nodeType?c:document.createTextNode(c))});
+  return n;
+}
+const SVGNS="http://www.w3.org/2000/svg";
+function sv(tag,attrs,...kids){const n=document.createElementNS(SVGNS,tag);if(attrs)for(const k in attrs)if(attrs[k]!=null)n.setAttribute(k,attrs[k]);kids.flat().forEach(c=>{if(c!=null)n.append(c.nodeType?c:document.createTextNode(c))});return n}
+const MINUS="−";
+function fmt(n,d){let s=n.toFixed(d);if(/^-0(\.0*)?$/.test(s))s=s.slice(1);return s.replace("-",MINUS)}
+const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0), norm=a=>Math.sqrt(dot(a,a));
+const cosv=(a,b)=>{const n=norm(a)*norm(b);return n?dot(a,b)/n:0};
+function mean(rows){return rows[0].map((_,j)=>rows.reduce((s,r)=>s+r[j],0)/rows.length)}
+
+/* ---------- shared helpers ---------- */
+function labShell(host,title,sub){
+  host.append(el("header",null,el("b",null,title),el("span",null,sub)));
+  const body=el("div",{class:"body"});host.append(body);return body;
+}
+function chipsRow(list,onPick,label){
+  const w=el("div",{class:"chips",role:"group","aria-label":label||"Examples"});
+  list.forEach(([name,val],i)=>{const b=el("button",{type:"button",class:"chip","aria-pressed":"false"},name);b.onclick=()=>{$$(".chip",w).forEach(x=>x.setAttribute("aria-pressed",x===b));onPick(val)};w.append(b)});
+  return w;
+}
+function seg(items,cur,onPick,label){
+  const w=el("div",{class:"seg",role:"group","aria-label":label});
+  items.forEach(([k,t])=>{const b=el("button",{type:"button","aria-pressed":k===cur?"true":"false"},t);b.onclick=()=>{$$("button",w).forEach(x=>x.setAttribute("aria-pressed",x===b));onPick(k)};w.append(b)});
+  return w;
+}
+function slider(id,label,min,max,step,val,onInput,show){
+  const out=el("output",{for:id},show?show(val):String(val));
+  const inp=el("input",{type:"range",id,min,max,step,value:val});
+  inp.addEventListener("input",()=>{const v=parseFloat(inp.value);out.textContent=show?show(v):String(v);onInput(v)});
+  return {row:el("div",{class:"sl"},el("label",{for:id},label),inp,out),inp,out};
+}
+function makePlot(o){
+  const {w=460,h=340,l=48,r=20,t=16,b=44}=o;
+  const X=x=>l+(x-o.xr[0])/(o.xr[1]-o.xr[0])*(w-l-r), Y=y=>h-b-(y-o.yr[0])/(o.yr[1]-o.yr[0])*(h-t-b);
+  const svg=sv("svg",{viewBox:`0 0 ${w} ${h}`,class:"plot",role:"img","aria-label":o.label});
+  o.xt.forEach(v=>{svg.append(sv("line",{x1:X(v),x2:X(v),y1:t,y2:h-b,class:"gr"}),sv("text",{x:X(v),y:h-b+16,"text-anchor":"middle"},String(v).replace("-",MINUS)))});
+  o.yt.forEach(v=>{svg.append(sv("line",{x1:l,x2:w-r,y1:Y(v),y2:Y(v),class:"gr"}),sv("text",{x:l-8,y:Y(v)+4,"text-anchor":"end"},String(v).replace("-",MINUS)))});
+  if(o.xr[0]<=0&&o.xr[1]>=0)svg.append(sv("line",{x1:X(0),x2:X(0),y1:t,y2:h-b,class:"ax"}));
+  if(o.yr[0]<=0&&o.yr[1]>=0)svg.append(sv("line",{x1:l,x2:w-r,y1:Y(0),y2:Y(0),class:"ax"}));
+  svg.append(sv("text",{x:(l+w-r)/2,y:h-8,"text-anchor":"middle"},o.xl),sv("text",{x:14,y:(t+h-b)/2,"text-anchor":"middle",transform:`rotate(-90 14 ${(t+h-b)/2})`},o.yl));
+  return {svg,X,Y};
+}
+
+/* ---------- nav + scrollspy ---------- */
+const secs=$$("section.s[data-title]");
+secs.forEach(s=>{
+  $("#railList").append(el("li",null,el("a",{href:"#"+s.id,"data-t":s.id},s.dataset.title)));
+  $("#mtocList").append(el("li",null,el("a",{href:"#"+s.id,onclick:()=>{$(".mtoc details").open=false}},s.dataset.title)));
+});
+const links=$$("#railList a");
+function spy(){
+  let cur=null;const y=window.scrollY+window.innerHeight*0.3;
+  secs.forEach(s=>{if(s.offsetTop<=y)cur=s.id});
+  links.forEach(a=>a.getAttribute("data-t")===cur?a.setAttribute("aria-current","true"):a.removeAttribute("aria-current"));
+  const m=$("main"),h=m.offsetHeight-window.innerHeight;
+  $("#progBar").style.width=Math.max(0,Math.min(100,(window.scrollY-m.offsetTop)/Math.max(1,h)*100))+"%";
+}
+window.addEventListener("scroll",spy,{passive:true});window.addEventListener("resize",spy);spy();
+
+const VOCAB={"<PAD>": 0, "<UNK>": 1, "the": 2, "and": 3, "patient": 4, "medorin": 5, "of": 6, "novera": 7, "rash": 8, "was": 9, "described": 10, "chest": 11, "pain": 12, "aspiron": 13, "were": 14, "mentioned": 15, "severe": 16, "headache": 17, "followed": 18, "use": 19, "may": 20, "cause": 21, "dizziness": 22, "review": 23, "describes": 24, "itching": 25, "cardiox": 26, "stopped": 27, "because": 28, "vomiting": 29, "associated": 30, "with": 31, "has": 32, "migraine": 33, "report": 34, "mentions": 35, "diabetes": 36, "fatigue": 37};
+
+/* ---------- shared ---------- */
+const TS={DRUG:["var(--forest)","#fff","var(--deep)"],DISEASE:["var(--amber)","#fff","#1B1E23"],SYMPTOM:["var(--mint)","var(--deep)","var(--forest)"]};
+const typeOf=t=>t&&t!=="O"?t.slice(2):null;
+function chipTok(w,tag,extra){const ty=typeOf(tag),s=ty?TS[ty]:null;
+  return el("span",{style:`display:inline-flex;flex-direction:column;align-items:center;gap:2px;margin:3px;${extra||""}`},
+    el("span",{class:"tile",style:s?`background:${s[0]};color:${s[1]};border-color:${s[2]};font-weight:700`:""},w),
+    el("small",{class:"m",style:"font-size:.7rem;color:var(--ink)"},tag||"O"));}
+function spansOf(tags){const out=[];let cur=null;tags.forEach((t,i)=>{const ty=typeOf(t);
+  if(!ty){cur=null;return}
+  if(t.startsWith("B-")||!cur||cur.type!==ty){cur={type:ty,s:i,e:i};out.push(cur)}else cur.e=i});return out}
+const spanText=(w,s)=>w.slice(s.s,s.e+1).join(" ");
+const illegalI=tags=>{const bad=[];tags.forEach((t,i)=>{if(t.startsWith("I-")){const p=tags[i-1]||"O";if(typeOf(p)!==typeOf(t))bad.push(i)}});return bad};
+const LABELS=["O","B-DRUG","I-DRUG","B-DISEASE","I-DISEASE","B-SYMPTOM","I-SYMPTOM"];
+const SENTS=[
+ [["Patient","NOUN","O"],["reported","VERB","O"],["nausea","NOUN","B-SYMPTOM"],["after","ADP","O"],["taking","VERB","O"],["Cardiox","PROPN","B-DRUG"]],
+ [["Medorin","PROPN","B-DRUG"],["may","AUX","O"],["cause","VERB","O"],["dizziness","NOUN","B-SYMPTOM"]],
+ [["Severe","ADJ","O"],["headache","NOUN","B-SYMPTOM"],["followed","VERB","O"],["the","DET","O"],["use","NOUN","O"],["of","ADP","O"],["Novera","PROPN","B-DRUG"]],
+ [["The","DET","O"],["patient","NOUN","O"],["has","VERB","O"],["migraine","NOUN","B-DISEASE"]],
+ [["Cardiox","PROPN","B-DRUG"],["was","AUX","O"],["stopped","VERB","O"],["because","SCONJ","O"],["of","ADP","O"],["vomiting","NOUN","B-SYMPTOM"]],
+ [["Aspiron","PROPN","B-DRUG"],["and","CCONJ","O"],["Medorin","PROPN","B-DRUG"],["were","AUX","O"],["mentioned","VERB","O"]],
+ [["The","DET","O"],["report","NOUN","O"],["mentions","VERB","O"],["diabetes","NOUN","B-DISEASE"],["and","CCONJ","O"],["fatigue","NOUN","B-SYMPTOM"]],
+ [["Novera","PROPN","B-DRUG"],["was","AUX","O"],["associated","VERB","O"],["with","ADP","O"],["rash","NOUN","B-SYMPTOM"]],
+ [["Patient","NOUN","O"],["described","VERB","O"],["chest","NOUN","B-SYMPTOM"],["pain","NOUN","I-SYMPTOM"]],
+ [["Chronic","ADJ","B-DISEASE"],["kidney","NOUN","I-DISEASE"],["disease","NOUN","I-DISEASE"],["was","AUX","O"],["noted","VERB","O"]],
+ [["Medorin","PROPN","B-DRUG"],["was","AUX","O"],["listed","VERB","O"],["in","ADP","O"],["the","DET","O"],["record","NOUN","O"]],
+ [["The","DET","O"],["review","NOUN","O"],["describes","VERB","O"],["itching","NOUN","B-SYMPTOM"],["and","CCONJ","O"],["rash","NOUN","B-SYMPTOM"]]];
+const VAL_IDX=[10,9,0]; /* validation sentences printed by the lesson, in printed order */
+const idOf=w=>{const k=w.toLowerCase();return k in VOCAB?VOCAB[k]:1};
+
+/* ---------- hero tagger ---------- */
+(function(){
+  const W=["Patient","reported","nausea","after","taking","Cardiox","for","migraine."];
+  const CY=[null,"DRUG","DISEASE","SYMPTOM"];let st=W.map(()=>0);
+  const host=$("#heroLab"),toks=el("div",{style:"margin:8px 0"}),res=el("div",{role:"status",style:"color:#fff"});
+  const bar=el("div",{style:"display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px"});
+  const mk=(t,f)=>{const b=el("button",{type:"button",class:"btn ghost"},t);b.onclick=f;return b};
+  bar.append(mk("Show the lesson's labels",()=>{st=[0,0,3,0,0,1,0,2];draw()}),mk("Clear",()=>{st=W.map(()=>0);draw()}));
+  host.append(el("p",{style:"margin:0 0 4px;font:.9rem var(--sans);color:#E6E8EB"},"Select a word to cycle: none, DRUG, DISEASE, SYMPTOM."),toks,bar,res);
+  function tags(){return st.map((k,i)=>{const t=CY[k];if(!t)return"O";return(i&&st[i-1]===k?"I-":"B-")+t})}
+  function draw(){
+    const tg=tags();toks.replaceChildren(...W.map((w,i)=>{const ty=CY[st[i]],s=ty?TS[ty]:null;
+      const b=el("button",{type:"button","aria-label":`${w}, label ${tg[i]}. Select to change.`,style:"background:none;border:0;padding:0;cursor:pointer;display:inline-flex;flex-direction:column;align-items:center;gap:2px;margin:4px"},
+        el("span",{class:"tile",style:(s?`background:${s[0]};color:${s[1]};border-color:#fff;`:"background:#fff;color:#1B1E23;")+"font-weight:700;font-size:1.05rem;padding:8px 12px"},w),el("small",{class:"m",style:"font-size:.72rem;color:#fff"},tg[i]));
+      b.onclick=()=>{st[i]=(st[i]+1)%4;draw();$$("button",toks)[i].focus()};return b}));
+    const sp=spansOf(tg);
+    res.replaceChildren(el("p",{style:"margin:6px 0 0;font:.95rem var(--sans);color:#fff"},sp.length?"Entities found: "+sp.map(s=>`${spanText(W,s).replace(/\.$/,"")} (${s.type})`).join(", "):"No entities marked yet."),
+      el("p",{style:"margin:4px 0 0;font:.85rem var(--sans);color:#D5D8DC"},"Everything unmarked is O, outside any target entity. The labels in the lesson's table are illustrative."));
+  }
+  draw();
+})();
+
+/* ---------- case lab ---------- */
+(function(){
+  const b=labShell($("#caseLab"),"One review, two kinds of output","Classify the whole review, or locate the words that matter");
+  const W="After taking Cardiox , I developed a severe headache and nausea . The doctor later diagnosed migraine .".split(" ");
+  const T={3:"B-DRUG",7:"B-SYMPTOM",9:"B-SYMPTOM",15:"B-DISEASE"};let mode="doc";const out=el("div",{role:"status"});
+  b.append(seg([["doc","Document-level label"],["tok","Token-level extraction"]],mode,k=>{mode=k;draw()},"Output type"),out);
+  function draw(){
+    const tg=W.map((_,i)=>mode==="tok"?(T[i]||"O"):"O");
+    out.replaceChildren(el("div",{style:"margin-top:12px;line-height:2.4"},W.map((w,i)=>chipTok(w,mode==="tok"?tg[i]:"",""))),
+      mode==="doc"?el("div",{class:"kpi"},el("div",null,el("b",null,"Medication feedback"),el("small",null,"one label for the whole review; it cannot say which words are the drug, the symptoms or the disease"))):
+      el("div",{class:"kpi"},el("div",null,el("b",null,"Cardiox"),el("small",null,"DRUG")),el("div",null,el("b",null,"headache, nausea"),el("small",null,"SYMPTOM")),el("div",null,el("b",null,"migraine"),el("small",null,"DISEASE"))),
+      el("p",{class:"mini"},mode==="doc"?"Document-level outputs such as a sentiment or a category describe the whole text.":"This marking leaves “severe” outside the symptom span. Whether a modifier belongs in the span is an annotation-policy decision, so the labels here are illustrative."));
+    if(mode==="doc")$$(".tile",out).forEach(t=>t.parentElement.querySelector("small").style.display="none");
+  }
+  draw();
+})();
+
+/* ---------- task lab ---------- */
+(function(){
+  const b=labShell($("#taskLab"),"Classification, NER and information extraction","The same sentence, three kinds of output");
+  const W=["Patient","reported","nausea","after","taking","Cardiox","for","migraine"],T=["O","O","B-SYMPTOM","O","O","B-DRUG","O","B-DISEASE"];let m="cls";const out=el("div",{role:"status"});
+  b.append(seg([["cls","Document classification"],["ner","NER / sequence labelling"],["ie","Information extraction"]],m,k=>{m=k;draw()},"Task"),out);
+  function draw(){
+    const V={cls:()=>[el("div",{class:"kpi"},el("div",null,el("b",null,"One label"),el("small",null,"for the entire document, for example a category or a sentiment")))],
+      ner:()=>[el("div",{style:"margin-top:12px"},W.map((w,i)=>chipTok(w,T[i]))),el("p",{class:"mini"},"A label for each token or span.")],
+      ie:()=>[el("div",{class:"tw",style:"margin:12px 0 0"},el("table",{class:"tbl"},el("thead",null,el("tr",null,["Field","Value"].map(h=>el("th",{scope:"col"},h)))),el("tbody",null,[["drug","Cardiox"],["symptom","nausea"],["disease","migraine"],["candidate association","Cardiox – nausea (needs review; not proof of causation)"]].map(r=>el("tr",null,el("th",{scope:"row"},r[0]),el("td",null,r[1])))))),el("p",{class:"mini"},"A broader process that may combine NER with relation extraction, normalization and structured record creation.")]};
+    out.replaceChildren(...V[m]());
+  }
+  draw();
+})();
+
+/* ---------- families ---------- */
+(function(){
+  const b=labShell($("#famLab"),"Four families of NER approaches","Select a family, then test a toy dictionary");
+  const F={dict:["Dictionary and rule-based","Dictionary-based: match known drug names, disease names or synonyms from curated vocabularies. Rule-based: use patterns, context words, capitalization, units or surrounding phrases.","Transparent, and useful when terminology is stable.","Spelling variations, unseen names, ambiguous words and context can cause misses or false matches."],
+   ml:["Machine learning","A traditional model classifies each token using features such as the token itself, capitalization, prefixes and suffixes, POS tags and nearby words. It learns from annotated examples rather than relying only on hand-written rules.","Learns from annotated examples.","Needs annotated data, and the features are designed by hand."],
+   dl:["Deep learning","LSTM carries contextual information through a sequence. Bi-LSTM reads left-to-right and right-to-left. A character CNN learns patterns inside words, such as prefixes, suffixes and spelling fragments. A CRF scores a complete label sequence and learns which labels tend to follow other labels.","Uses context from both sides and can use subword patterns.","Needs annotated data and training; its decisions are less transparent than a dictionary."],
+   hy:["Hybrid","Combine dictionaries, rules, machine-learning models and human review. A hybrid system can use a model to find candidates and a terminology list to normalize known drug names.","Combines the strengths of the other families.","More parts to maintain."]};
+  let k="dict";const out=el("div",{role:"status"});
+  b.append(seg(Object.entries(F).map(([a,v])=>[a,v[0]]),k,x=>{k=x;draw()},"Approach family"),out);
+  function draw(){const f=F[k];out.replaceChildren(el("p",{style:"margin:12px 0 6px"},f[1]),el("div",{class:"cmp"},el("div",null,el("h4",null,"✓ Strength"),el("p",null,f[2])),el("div",null,el("h4",null,"✕ Limitation"),el("p",null,f[3]))))}
+  draw();
+  const DICT=["cardiox","medorin","novera","aspiron"],inp=el("input",{type:"text",id:"dtx",value:"Patient took cardiox and Medorine, then felt dizzy.","aria-label":"Text to search"}),o2=el("div",{role:"status"});
+  b.append(el("h4",{style:"margin:22px 0 4px"},"Toy dictionary test"),el("p",{class:"mini",style:"margin:0 0 8px"},"The dictionary holds the four drug names used in this session's data: Cardiox, Medorin, Novera and Aspiron. Try a misspelling or an unseen name."),el("label",{class:"f",for:"dtx"},"Text"),inp,o2);
+  function d2(){const w=inp.value.split(/(\s+)/);o2.replaceChildren(el("div",{style:"margin-top:10px"},w.map(x=>{const c=x.replace(/[^A-Za-z]/g,"").toLowerCase(),hit=DICT.includes(c);return x.trim()?chipTok(x,hit?"B-DRUG":""):null})),
+    el("p",{class:"mini"},"Exact dictionary matching finds only the spellings it contains. A misspelled or unseen drug name is silently missed, which is the limitation the lesson describes."))}
+  inp.addEventListener("input",d2);d2();
+})();
+
+/* ---------- BIO lab ---------- */
+(function(){
+  const b=labShell($("#bioLab"),"BIO tag checker","Select a token to change its tag; the checker flags illegal I- tags");
+  const P={a:[["severe","headache","and","nausea","after","Cardiox"],["B-SYMPTOM","I-SYMPTOM","O","B-SYMPTOM","O","B-DRUG"]],c:[["chronic","kidney","disease"],["B-DISEASE","I-DISEASE","I-DISEASE"]],w:[["chronic","kidney","disease"],["I-DISEASE","B-DISEASE","O"]],d:[["chronic","kidney","disease"],["O","B-DISEASE","B-DISEASE"]]};
+  let W=P.c[0],T=P.c[1].slice();const out=el("div",{role:"status"});
+  b.append(chipsRow([["Lesson's token table",P.a],["chronic kidney disease (correct)",P.c],["Starts with I-",P.w],["Split into two spans",P.d]],v=>{W=v[0];T=v[1].slice();draw()},"Examples"),out);
+  function draw(){
+    const bad=illegalI(T),sp=spansOf(T);
+    out.replaceChildren(el("div",{style:"margin-top:12px"},W.map((w,i)=>{const bt=el("button",{type:"button","aria-label":`${w}: ${T[i]}. Select to change tag.`,style:"background:none;border:0;padding:0;cursor:pointer"},chipTok(w,T[i],bad.includes(i)?"outline:3px solid var(--ink);outline-offset:2px;border-radius:6px":""));
+      bt.onclick=()=>{T[i]=LABELS[(LABELS.indexOf(T[i])+1)%LABELS.length];draw();$$("button",out)[i].focus()};return bt})),
+      el("div",{class:"kpi"},el("div",null,el("b",null,bad.length?"✕ "+bad.length+" illegal":"✓ valid"),el("small",null,bad.length?"an I- tag that does not follow a B- or I- tag of the same type (outlined)":"every I- tag continues an entity of the same type")),el("div",null,el("b",null,String(sp.length)),el("small",null,sp.length?"spans: "+sp.map(s=>spanText(W,s)+" ("+s.type+")").join("; "):"no entity spans"))),
+      el("p",{class:"mini"},"Select tokens to cycle through the seven tags. “B-DISEASE, I-DISEASE, I-DISEASE” is one span; two B- tags in a row make two spans, and a leading I- has nothing to continue."));
+  }
+  draw();
+})();
+
+/* ---------- CRF lab ---------- */
+const CRFM=(function(){
+  const TG=["O","B-DISEASE","I-DISEASE"],W=["Chronic","kidney","disease","was","noted"],E=[[1.2,1.0,.1],[.3,.9,1.0],[.2,.6,1.1],[2,0,0],[2,0,0]];
+  const lse=a=>{const m=Math.max(...a);return m+Math.log(a.reduce((s,x)=>s+Math.exp(x-m),0))};
+  function mats(p,bn){const T=[[0,0,-p],[0,0,bn],[0,0,0]],S=[0,0,-p];return{T,S}}
+  function pathScore(path,M){let s=M.S[path[0]]+E[0][path[0]];for(let t=1;t<path.length;t++)s+=M.T[path[t-1]][path[t]]+E[t][path[t]];return s}
+  function viterbi(M){let sc=E[0].map((e,j)=>M.S[j]+e);const bp=[];for(let t=1;t<W.length;t++){const n=[],b=[];for(let j=0;j<3;j++){let best=-1e9,bi=0;for(let i=0;i<3;i++){const v=sc[i]+M.T[i][j];if(v>best){best=v;bi=i}}n.push(best+E[t][j]);b.push(bi)}sc=n;bp.push(b)}
+    let l=sc.indexOf(Math.max(...sc)),path=[l];for(let t=bp.length-1;t>=0;t--){l=bp[t][l];path.unshift(l)}return{path,score:Math.max(...sc)}}
+  function logZ(M){let a=E[0].map((e,j)=>M.S[j]+e);for(let t=1;t<W.length;t++)a=[0,1,2].map(j=>lse(a.map((x,i)=>x+M.T[i][j]))+E[t][j]);return lse(a)}
+  function brute(M){let best=-1e9,bp=null,all=[];const n=W.length;for(let k=0;k<Math.pow(3,n);k++){const p=[];let x=k;for(let i=0;i<n;i++){p.push(x%3);x=Math.floor(x/3)}const s=pathScore(p,M);all.push(s);if(s>best){best=s;bp=p}}return{best,path:bp,logZ:lse(all),n:all.length}}
+  return{TG,W,E,mats,pathScore,viterbi,logZ,brute};
+})();
+window.__crf=CRFM;
+(function(){
+  const C=CRFM,b=labShell($("#crfLab"),"Independent choices versus the best path","Toy emission scores set by hand; you set the transition scores");
+  const st={p:0,bn:0};const out=el("div",{role:"status"});
+  const s1=slider("cp","Penalty for O → I-DISEASE (and for starting with I-DISEASE)",0,4,.1,0,v=>{st.p=v;draw()},v=>fmt(v,1)),s2=slider("cb","Bonus for B-DISEASE → I-DISEASE",0,3,.1,0,v=>{st.bn=v;draw()},v=>fmt(v,1));
+  const set=o=>{Object.assign(st,o);s1.inp.value=st.p;s1.out.textContent=fmt(st.p,1);s2.inp.value=st.bn;s2.out.textContent=fmt(st.bn,1);draw()};
+  b.append(s1.row,s2.row,chipsRow([["No transition scores",{p:0,bn:0}],["Learned-looking transitions",{p:2,bn:1}]],set,"Transition presets"),out);
+  function draw(){
+    const M=C.mats(st.p,st.bn),ind=C.E.map(r=>r.indexOf(Math.max(...r))),V=C.viterbi(M),gold=[1,2,2,0,0],gs=C.pathScore(gold,M),lz=C.logZ(M);
+    const tg=p=>p.map(i=>C.TG[i]),bi=illegalI(tg(ind)),bv=illegalI(tg(V.path));
+    out.replaceChildren(el("div",{class:"tw",style:"margin:12px 0 0"},el("table",{class:"tbl"},el("thead",null,el("tr",null,el("th",{scope:"col"},"Token"),C.TG.map(t=>el("th",{scope:"col"},"emission "+t)),el("th",{scope:"col"},"Independent pick"),el("th",{scope:"col"},"CRF (Viterbi) pick"))),
+      el("tbody",null,C.W.map((w,i)=>el("tr",null,el("th",{scope:"row"},w),C.E[i].map((e,j)=>el("td",{class:"m",style:j===ind[i]?"font-weight:700;text-decoration:underline":""},fmt(e,1))),el("td",{class:"m"},(bi.includes(i)?"✕ ":"")+C.TG[ind[i]]),el("td",{class:"m"},(bv.includes(i)?"✕ ":"")+C.TG[V.path[i]])))))),
+      el("div",{class:"kpi"},el("div",null,el("b",null,bi.length?"✕ "+bi.length:"✓ 0"),el("small",null,"illegal I- tags from independent picks")),el("div",null,el("b",null,bv.length?"✕ "+bv.length:"✓ 0"),el("small",null,"illegal I- tags from the CRF path")),el("div",null,el("b",null,fmt(V.score,2)),el("small",null,"score of the best path"))),
+      el("div",{class:"calc"},el("div",{class:"res2"},el("span",null,"Gold path B-DISEASE, I-DISEASE, I-DISEASE, O, O: score"),el("b",null,fmt(gs,2))),el("div",{class:"res2"},el("span",null,"Log-partition: log of the summed exponentiated scores of all 243 paths"),el("b",null,fmt(lz,2))),el("div",{class:"res2"},el("span",null,"Negative log-likelihood of the gold path = log-partition − gold score"),el("b",null,fmt(lz-gs,2)))),
+      el("p",{class:"mini"},"The emission and transition numbers are illustrative values chosen to show the idea, not trained weights. With no transition scores the CRF agrees with the independent picks, including the illegal I- after O. Penalizing O → I and rewarding B → I lets the path scores overrule a token whose own emission preferred I-."));
+  }
+  draw();
+})();
+
+/* ---------- Bi-LSTM context ---------- */
+(function(){
+  const b=labShell($("#biLab"),"Which words can each direction see?","Choose a token and a reading direction");
+  const W="The patient stopped Medorin after dizziness and vomiting .".split(" ");let i=3,mode="bi";const out=el("div",{role:"status"});
+  b.append(seg([["fwd","Left-to-right only"],["bi","Bidirectional"]],mode,k=>{mode=k;draw()},"Direction"),chipsRow(W.map((w,k)=>[w,k]),k=>{i=k;draw()},"Choose the token to represent"),out);
+  function draw(){
+    const vis=k=>mode==="bi"?true:k<=i;
+    out.replaceChildren(el("div",{style:"margin-top:14px;display:flex;flex-wrap:wrap;gap:6px"},W.map((w,k)=>el("span",{class:"tile",style:k===i?"background:var(--forest);color:#fff;border-color:var(--deep);font-weight:700":(vis(k)?"":"opacity:.35;text-decoration:line-through")},(k===i?"▶ ":(k<i?"← ":(vis(k)?"→ ":"")))+w))),
+      el("div",{class:"kpi"},el("div",null,el("b",null,String(W.slice(0,i).length)),el("small",null,"words to the left available as context")),el("div",null,el("b",null,mode==="bi"?String(W.length-i-1):"0"),el("small",null,"words to the right available as context"))),
+      el("p",{class:"mini"},mode==="bi"?"A forward LSTM has read everything up to the token, and a backward LSTM has read everything from the end back to it. Their representations are combined, so the token is represented with left and right context.":"A left-to-right model builds context only from earlier tokens, so the words after the token (struck through) cannot inform its representation."));
+  }
+  draw();
+})();
+
+/* ---------- pipeline ---------- */
+(function(){
+  const b=labShell($("#pipeLab"),"The Bi-LSTM-CRF pipeline","Select a stage");
+  const S=[["Tokens","The sentence split into tokens, mapped to integer IDs."],["Embeddings (+ character / POS features)","Each token becomes a dense vector. Character-CNN and POS features can be concatenated to it."],["Bi-LSTM","Forward and backward LSTMs give each token a contextual representation."],["Emission scores","A linear layer maps each contextual representation to one score per label."],["CRF","Combines emission scores with a trainable transition matrix, plus start and end scores, and decodes a coherent path."],["BIO sequence","The highest-scoring label sequence, found with Viterbi decoding."]];
+  let k=2;const out=el("div",{role:"status"});
+  const row=el("div",{style:"display:flex;flex-wrap:wrap;gap:6px;align-items:center"});
+  b.append(row,out);
+  function draw(){
+    row.replaceChildren(...S.flatMap((s,i)=>{const bt=el("button",{type:"button",class:"chip","aria-pressed":i===k?"true":"false"},s[0]);bt.onclick=()=>{k=i;draw()};return i<S.length-1?[bt,el("span",{"aria-hidden":"true"},"→")]:[bt]}));
+    out.replaceChildren(el("p",{style:"margin:12px 0 0"},S[k][1]));
+  }
+  draw();
+})();
+
+/* ---------- data lab ---------- */
+(function(){
+  const b=labShell($("#dataLab"),"The 12-sentence dataset","Browse sentences and the label distribution");
+  const C=[["O",41],["B-SYMPTOM",9],["B-DRUG",8],["B-DISEASE",3],["I-DISEASE",2],["I-SYMPTOM",1]];let k=0;const out=el("div",{role:"status"});
+  b.append(chipsRow(SENTS.map((s,i)=>["Sentence "+i,i]),i=>{k=i;draw()},"Sentence"),out,el("h4",{style:"margin:22px 0 6px"},"Label counts over all 64 tokens"),
+    el("div",{class:"bars"},C.map(([n,v])=>el("div",{class:"bar",style:"grid-template-columns:110px 1fr 46px"},el("span",{class:"t",style:"font-family:var(--mono)"},n),el("div",{class:"tr",role:"img","aria-label":n+": "+v},el("i",{style:`width:${v/41*100}%`})),el("span",{class:"n"},String(v))))),
+    el("p",{class:"mini"},"Most tokens are O, so a model that predicted O everywhere would already be right for 41 of 64 tokens. That is why per-token accuracy alone can hide poor entity recognition."));
+  function draw(){const s=SENTS[k];out.replaceChildren(el("div",{style:"margin-top:12px"},s.map(t=>chipTok(t[0],t[2]))),el("div",{class:"tw",style:"margin:10px 0 0"},el("table",{class:"tbl"},el("thead",null,el("tr",null,["token","pos","tag"].map(h=>el("th",{scope:"col"},h)))),el("tbody",null,s.map(t=>el("tr",null,el("td",{class:"m"},t[0]),el("td",{class:"m"},t[1]),el("td",{class:"m"},t[2])))))))}
+  draw();
+})();
+
+/* ---------- encoding lab ---------- */
+(function(){
+  const b=labShell($("#encLab"),"Words to IDs, with padding and a mask","The lesson's vocabulary (38 entries, built from the 9 training sentences)");
+  const MAX=7;const inp=el("input",{type:"text",id:"etx",value:"Patient described chest pain","aria-label":"Sentence to encode"}),out=el("div",{role:"status"});
+  b.append(el("label",{class:"f",for:"etx"},"Sentence"),inp,chipsRow([["Lesson's example (4 tokens)","Patient described chest pain"],["A validation sentence","Chronic kidney disease was noted"],["A new drug name","Patient took Zentra"]],v=>{inp.value=v;draw()},"Examples"),out);
+  function draw(){
+    const w=inp.value.trim().split(/\s+/).filter(Boolean),ids=w.map(idOf),unk=w.filter(x=>idOf(x)===1).length;
+    const pad=Math.max(0,MAX-ids.length),full=ids.concat(Array(pad).fill(0)),mask=ids.map(()=>1).concat(Array(pad).fill(0));
+    out.replaceChildren(el("div",{class:"tw",style:"margin:12px 0 0"},el("table",{class:"tbl"},el("tbody",null,[["token",w.concat(Array(pad).fill("<PAD>"))],["id",full],["mask",mask.map(x=>x?"True":"False")]].map(r=>el("tr",null,el("th",{scope:"row"},r[0]),r[1].map((x,i)=>el("td",{class:"m",style:r[0]==="id"&&x===1&&i<w.length?"background:#E9C6C8;font-weight:700":(i>=w.length?"opacity:.55":"")},String(x)))))))),
+      el("div",{class:"kpi"},el("div",null,el("b",null,String(unk)),el("small",null,"unknown tokens (ID 1, “<UNK>”, shaded)")),el("div",null,el("b",null,"["+full.join(", ")+"]"),el("small",null,ids.length<=MAX?"the encoded sentence":"longer than the padded length"))),
+      el("p",{class:"mini"},ids.length>MAX?"The lesson sets the padded length to the longest sentence in the data (7). Its encode function does not truncate, so a longer sentence would not stack into a rectangular batch.":"IDs 0 and 1 are reserved for <PAD> and <UNK>. Words are lowercased before lookup, and any word not seen in the training sentences becomes ID 1. Padded positions are marked False in the mask and ignored."));
+  }
+  inp.addEventListener("input",draw);draw();
+})();
+
+/* ---------- CRF steps ---------- */
+(function(){
+  const b=labShell($("#stepLab"),"The CRF in three steps","Select a step");
+  const S=[["1. Score the gold path","The transition matrix stores a score for moving from one tag to the next, with extra start and end scores. The gold-path score adds start, emissions, transitions and end along the known correct labels.","score(y) = start[y₁] + E[1, y₁] + Σₜ (T[yₜ₋₁, yₜ] + E[t, yₜ]) + end[yₙ]"],
+   ["2. Compare with all paths","The log-partition function combines the scores of every possible label sequence in a numerically stable way, using a running forward score and log-sum-exp. The negative log-likelihood is small when the gold sequence scores well relative to all alternatives.","loss = log Z − score(gold), where log Z = log Σ over all paths exp(score(path))"],
+   ["3. Decode with Viterbi","At inference the correct labels are unknown. Viterbi keeps the best previous tag at each position (the maximum replaces the log-sum-exp) and backtracks to return the highest-scoring complete sequence.","best path = argmax over paths of score(path)"]];
+  let k=0;const out=el("div",{role:"status"});
+  b.append(seg(S.map((s,i)=>[i,s[0]]),k,x=>{k=+x;draw()},"CRF step"),out);
+  function draw(){out.replaceChildren(el("p",{style:"margin:12px 0 8px"},S[k][1]),el("div",{class:"eq",style:"font-size:.95rem"},S[k][2]),el("p",{class:"mini"},"The earlier tag-path lab computes exactly these three quantities for a five-token toy sentence."))}
+  draw();
+})();
+
+/* ---------- model lab ---------- */
+(function(){
+  const b=labShell($("#modelLab"),"Parameter count","Defaults are the lesson's values; counts use PyTorch conventions");
+  const st={V:38,E:48,H:64,T:7};const out=el("div",{role:"status"});
+  [["V","Vocabulary size",10,200,1],["E","Embedding dimension",8,128,1],["H","Hidden dimension (both directions)",8,128,2],["T","Number of tags",3,15,1]].forEach(([k,l,mn,mx,sp])=>b.append(slider("mm"+k,l,mn,mx,sp,st[k],v=>{st[k]=v;draw()}).row));
+  b.append(out);
+  function draw(){
+    const {V,E,H,T}=st,h=H/2,P=[["Embedding",V*E],["Bi-LSTM (two directions)",2*4*(h*E+h*h+2*h)],["Linear classifier",H*T+T],["CRF transitions, start, end",T*T+2*T]],tot=P.reduce((s,x)=>s+x[1],0);
+    out.replaceChildren(el("div",{class:"bars",style:"margin-top:12px"},P.map(([n,v])=>el("div",{class:"bar",style:"grid-template-columns:190px 1fr 80px"},el("span",{class:"t",style:"font-family:var(--sans)"},n),el("div",{class:"tr",role:"img","aria-label":n+": "+v.toLocaleString("en-US")},el("i",{style:`width:${Math.max(1,v/tot*100)}%`})),el("span",{class:"n"},v.toLocaleString("en-US"))))),
+      el("div",{class:"kpi"},el("div",null,el("b",null,tot.toLocaleString("en-US")),el("small",null,"trainable parameters"+(tot===23334?" (the lesson's configuration; the lesson did not print this total)":""))),el("div",null,el("b",null,String(h)),el("small",null,"hidden units per direction (hidden dimension ÷ 2)"))),
+      el("p",{class:"mini"},"Each direction has hidden_dim ÷ 2 units, so the two concatenated directions give the hidden dimension that the classifier receives. The CRF adds T×T transition scores plus T start and T end scores."));
+  }
+  draw();
+})();
+
+/* ---------- training ---------- */
+(function(){
+  const b=labShell($("#trainLab"),"Training loss","Mean training negative log-likelihood, as printed every 5 epochs");
+  const EP=[5,10,15,20,25,30,35],L=[2.570,.088,.009,.005,.002,.002,.002];let mode="lin",i=0;const out=el("div");
+  b.append(seg([["lin","Linear axis"],["log","Log axis"]],mode,k=>{mode=k;draw()},"Axis scale"),slider("tp","Epoch printed",5,35,5,5,v=>{i=EP.indexOf(v);draw()}).row,out);
+  function draw(){
+    const lg=mode==="log",y=v=>lg?Math.log10(v):v;
+    const P=makePlot({w:520,h:290,l:56,r:16,t:14,b:40,xr:[0,40],yr:lg?[-3,.6]:[0,3],xt:[5,10,15,20,25,30,35],yt:lg?[-3,-2,-1,0]:[0,1,2,3],xl:"epoch",yl:lg?"log₁₀ of mean loss":"mean loss",label:"Mean training loss at epochs 5 to 35, falling from 2.570 to 0.002"});
+    let d="";EP.forEach((e,k)=>d+=(k?"L":"M")+P.X(e)+" "+P.Y(y(L[k]))+" ");
+    P.svg.append(sv("path",{d,fill:"none",stroke:"#A3161F","stroke-width":3}),...EP.map((e,k)=>sv("circle",{cx:P.X(e),cy:P.Y(y(L[k])),r:k===i?7:4,fill:"#A3161F",stroke:k===i?"#1B1E23":"none","stroke-width":2})),sv("line",{x1:P.X(EP[i]),x2:P.X(EP[i]),y1:14,y2:250,stroke:"#1B1E23","stroke-dasharray":"2 3"}));
+    out.replaceChildren(P.svg,el("div",{class:"kpi",role:"status"},el("div",null,el("b",null,"Epoch "+EP[i]),el("small",null,"mean batch loss "+L[i].toFixed(3))),el("div",null,el("b",null,"2.570 → 0.002"),el("small",null,"first to last printed value"))),
+      el("p",{class:"mini"},"On a linear axis the curve looks flat after epoch 10; the log axis shows it is still shrinking. Only training loss was recorded. A falling training curve alone cannot show that the model generalizes, and with 9 training sentences memorization is expected."));
+  }
+  draw();
+})();
+
+/* ---------- prediction ---------- */
+(function(){
+  const b=labShell($("#predLab"),"Gold versus predicted labels","The three validation sentences printed by the lesson");
+  const R=[["Medorin was listed in the record".split(" "),["B-DRUG","O","O","O","O","O"],["B-DRUG","O","O","O","O","O"]],
+    ["Chronic kidney disease was noted".split(" "),["B-DISEASE","I-DISEASE","I-DISEASE","O","O"],["B-DRUG","B-DRUG","B-DRUG","O","O"]],
+    ["Patient reported nausea after taking Cardiox".split(" "),["O","O","B-SYMPTOM","O","O","B-DRUG"],["O","O","O","O","B-DRUG","B-DRUG"]]];
+  let k=0;const out=el("div",{role:"status"}),sum=el("div");
+  b.append(chipsRow(R.map((r,i)=>[r[0].join(" "),i]),i=>{k=i;draw()},"Validation sentence"),out,sum);
+  const key=(w,t)=>spansOf(t).map(s=>s.type+":"+s.s+"-"+s.e+"@"+w.join(" "));
+  (function tot(){let tc=0,tn=0,unk=0,unkWrong=0,gs=0,ps=0,tp=0;R.forEach(([w,g,p])=>{w.forEach((x,i)=>{tn++;const ok=g[i]===p[i];if(ok)tc++;if(idOf(x)===1){unk++;if(!ok)unkWrong++}});const G=key(w,g),P=key(w,p);gs+=G.length;ps+=P.length;tp+=G.filter(x=>P.includes(x)).length});
+    const pr=tp/ps,rc=tp/gs,f=2*pr*rc/(pr+rc);
+    sum.append(el("h4",{style:"margin:22px 0 6px"},"Scored from the printed table"),el("div",{class:"kpi"},el("div",null,el("b",null,tc+" / "+tn),el("small",null,"tokens labelled correctly ("+fmt(tc/tn*100,1)+"%)")),el("div",null,el("b",null,tp+" / "+gs),el("small",null,"gold entities found exactly (recall "+fmt(rc,2)+")")),el("div",null,el("b",null,tp+" / "+ps),el("small",null,"predicted entities that are exact (precision "+fmt(pr,2)+"); F1 "+fmt(f,2))),el("div",null,el("b",null,unk+" / "+tn),el("small",null,"validation tokens unseen in the training vocabulary; "+unkWrong+" of them were mislabelled"))),
+      el("p",{class:"mini"},"Entity scores use strict matching: the span and its type must both be exact. These are my calculations from the printed predictions, not figures printed by the lesson. With 3 sentences and a tiny training set they demonstrate how to read the output, not how good the model is. The lesson recommends entity-level metrics and held-out data for any real project."))})();
+  function draw(){const [w,g,p]=R[k];
+    out.replaceChildren(el("div",{class:"tw",style:"margin:12px 0 0"},el("table",{class:"tbl"},el("thead",null,el("tr",null,["token","id","gold","predicted",""].map(h=>el("th",{scope:"col"},h)))),el("tbody",null,w.map((x,i)=>el("tr",null,el("td",{class:"m"},x),el("td",{class:"m",style:idOf(x)===1?"background:#E9C6C8":""},String(idOf(x))),el("td",{class:"m"},g[i]),el("td",{class:"m",style:g[i]!==p[i]?"font-weight:700":""},p[i]),el("td",null,g[i]===p[i]?"✓":"✕ mismatch")))))),
+      el("p",{class:"mini"},"Shaded IDs equal 1: the word never appeared in the training sentences, so the model sees <UNK>."))}
+  draw();
+})();
+
+/* ---------- Stanza ---------- */
+(function(){
+  const b=labShell($("#stanzaLab"),"Two pretrained pipelines","What each one expects, and a fit check");
+  const M={i:["i2b2 clinical NER","The patient had a sore throat and was treated with Cepacol lozenges.","mimic package with the i2b2 NER processor","Clinical concepts such as problems, tests and treatments, in clinical notes."],
+    b:["BC5CDR biomedical NER","Aspirin was studied in patients with inflammatory disease.","default English package with the bc5cdr NER processor","Chemical and disease mentions, in literature abstracts. Its label schema differs from clinical-note datasets."]};
+  let k="i";const out=el("div",{role:"status"});
+  b.append(seg([["i","i2b2"],["b","BC5CDR"]],k,x=>{k=x;draw()},"Pipeline"),out);
+  function draw(){const m=M[k];out.replaceChildren(el("div",{class:"tw",style:"margin:12px 0 0"},el("table",{class:"tbl"},el("tbody",null,[["Pipeline",m[0]],["Package",m[2]],["Example input",m[1]],["Targets",m[3]]].map(r=>el("tr",null,el("th",{scope:"row"},r[0]),el("td",null,r[1])))))),el("p",{class:"mini"},"The entity lines that the code prints are not included in the lesson's captured output, so none are shown here."))}
+  draw();
+  const T=[["The patient had a sore throat and was treated with Cepacol lozenges.","clinical note"],["Aspirin was studied in patients with inflammatory disease.","literature abstract"],["After taking Cardiox I felt dizzy and my head hurt.","informal patient review"]];
+  const o2=el("div",{role:"status"});
+  b.append(el("h4",{style:"margin:22px 0 4px"},"Which resource fits this text?"),el("p",{class:"mini",style:"margin:0 0 8px"},"Choose the text, then see how it lines up with each resource's training domain."),chipsRow(T.map((t,i)=>[t[1],i]),i=>{
+    const t=T[i],fit=i===0?"i2b2: clinical-note style text with problems and treatments.":i===1?"BC5CDR: a literature sentence with a chemical and a disease.":"Neither is a guaranteed match. Informal patient reviews differ from clinical notes and from abstracts, so check each model card and test on your own data before trusting the output.";
+    o2.replaceChildren(el("p",{style:"margin:12px 0 4px;font-family:var(--mono);font-size:.9rem"},t[0]),el("p",{style:"margin:0"},fit))},"Text type"),o2);
+})();
+
+/* ---------- extraction workflow ---------- */
+(function(){
+  const b=labShell($("#flowLab"),"A simple extraction workflow","Select a step");
+  const S=[["Detect","Detect drug and problem or symptom spans.","nausea → SYMPTOM, Cardiox → DRUG"],["Normalize","Normalize surface forms where possible, for example spelling variants or known synonyms.","Map each variant to one standard name"],["Relate","Apply a relation rule or a relation-extraction model to propose a drug–problem association.","Cardiox – nausea (candidate)"],["Store","Store the evidence sentence and the source review ID.","R-001: “nausea after taking Cardiox”"],["Aggregate","Aggregate frequent candidate associations for human review.","Counts per problem, queued for expert review"]];
+  let k=0;const out=el("div",{role:"status"});
+  b.append(seg(S.map((s,i)=>[i,(i+1)+". "+s[0]]),k,x=>{k=+x;draw()},"Workflow step"),out);
+  function draw(){out.replaceChildren(el("p",{style:"margin:12px 0 4px"},S[k][1]),el("p",{class:"m",style:"margin:0;font-size:.9rem"},"Example: "+S[k][2]))}
+  draw();
+})();
+
+/* ---------- audit lab ---------- */
+(function(){
+  const b=labShell($("#auditLab"),"Does co-occurrence mean association?","Three synthetic snippets, read two ways");
+  const S=[["I had nausea after starting Cardiox.","asserted","The patient states the symptom occurred after starting the drug. The word “after” gives timing, which is not proof of causation.","No","No"],
+    ["I did not have nausea while taking Cardiox.","negated","The text says the symptom did not occur. The pair appears, but the sentence denies it.","Yes","No"],
+    ["My doctor warned that Cardiox might cause dizziness.","uncertain","This is a warning about a possibility, not a report that dizziness occurred.","No","Yes"]];
+  const D=["Cardiox","nausea","dizziness"];let k=0;const out=el("div",{role:"status"});
+  b.append(chipsRow(S.map((s,i)=>["Snippet "+(i+1),i]),i=>{k=i;draw()},"Snippet"),out);
+  function draw(){const s=S[k],pr=k===2?"dizziness":"nausea";
+    out.replaceChildren(el("p",{style:"margin:14px 0 8px;font-family:var(--mono)"},"“"+s[0]+"”"),
+      el("div",{class:"cmp"},el("div",null,el("h4",null,"Simple co-occurrence rule"),el("p",null,"Outputs: Cardiox – "+pr+" for every snippet. It cannot see negation or uncertainty.")),el("div",null,el("h4",null,"Careful reading: "+s[1]),el("p",null,s[2]))),
+      el("div",{class:"tw",style:"margin:10px 0 0"},el("table",{class:"tbl"},el("thead",null,el("tr",null,["drug","problem","negation","uncertainty","evidence sentence","review ID"].map(h=>el("th",{scope:"col"},h)))),el("tbody",null,el("tr",null,el("td",null,"Cardiox"),el("td",null,pr),el("td",null,s[3]),el("td",null,s[4]),el("td",null,s[0]),el("td",null,"from the source review"))))),
+      el("p",{class:"mini"},"The schema columns are the fields the lesson suggests: drug, problem, negation, uncertainty, evidence sentence and review ID. Simple co-occurrence is misleading for snippet 2 in particular; a production extractor must also handle sentence boundaries, dependency structure, experiencer and temporality."))}
+  draw();
+})();
+
+/* ---------- knowledge graph ---------- */
+(function(){
+  const b=labShell($("#kgLab"),"A tiny knowledge graph","Entities as nodes, relationships as edges");
+  const svg=sv("svg",{viewBox:"0 0 560 230",class:"plot",role:"img","aria-label":"Drug node Cardiox linked by the relation candidate MENTIONED_WITH to problem node nausea, with evidence node review R-001 attached to the relation"});
+  const node=(x,y,t,sub,f,c)=>[sv("rect",{x:x-70,y:y-26,width:140,height:52,rx:8,fill:f,stroke:"#5C0E15","stroke-width":2}),sv("text",{x,y:y-3,"text-anchor":"middle",style:`font-weight:700;font-size:15px;fill:${c}`},t),sv("text",{x,y:y+16,"text-anchor":"middle",style:`font-size:12px;fill:${c}`},sub)];
+  svg.append(sv("line",{x1:150,x2:410,y1:70,y2:70,stroke:"#1B1E23","stroke-width":2.5}),sv("text",{x:280,y:58,"text-anchor":"middle",style:"font-size:13px;font-weight:700;font-family:var(--mono)"},"MENTIONED_WITH"),sv("line",{x1:280,x2:280,y1:74,y2:150,stroke:"#1B1E23","stroke-dasharray":"5 4","stroke-width":2}),...node(80,70,"Cardiox","Drug","#A3161F","#fff"),...node(480,70,"nausea","Problem","#F2DADB","#5C0E15"),...node(280,176,"Review R-001","Evidence","#DDE0E4","#1B1E23"));
+  b.append(svg,el("p",{class:"mini"},"The relation candidate here is MENTIONED_WITH, which records that the two entities were mentioned together and does not assert that the drug caused the problem. A graph is only as trustworthy as its entity normalization and relationship quality."));
+})();
+
+/* ---------- quizzes ---------- */
+(function(){
+  const Q={
+    q1:{q:"Which output is a token-level NER result?",o:["Review sentiment = negative","Review category = medication feedback","Cardiox → DRUG; nausea → SYMPTOM","Summary = patient reports a problem"],c:2,e:"It identifies exact text spans and assigns entity labels. The other options describe document-level outputs rather than token-level entity annotations."},
+    q2:{q:"Which BIO sequence correctly labels “chronic kidney disease” as one disease entity?",o:["I-DISEASE, B-DISEASE, O","B-DISEASE, I-DISEASE, I-DISEASE","O, B-DISEASE, B-DISEASE","B-DRUG, I-DRUG, I-DRUG"],c:1,e:"The first token begins the entity and the next two continue the same disease span. The first option begins with an inside tag without a preceding beginning tag, the third breaks one phrase into separate spans, and the fourth uses the wrong entity type."},
+    q3:{q:"What does the CRF layer contribute to a Bi-LSTM-CRF model?",o:["It creates token vocabularies from raw clinical notes.","It generates new labelled sentences for model training.","It scores label transitions and decodes a coherent path.","It converts each word into a character-level image."],c:2,e:"The CRF models dependencies between adjacent labels and finds a high-scoring sequence. Tokenization, vocabulary creation and character features are handled elsewhere in the pipeline."},
+    q4:{q:"Why might a biomedical pretrained NER model outperform a general-purpose NER model on drug reviews?",o:["It is guaranteed to identify every drug and reaction.","It has learned patterns from relevant biomedical text.","It can skip tokenization, validation, and model checks.","It can infer causality from any two nearby mentions."],c:1,e:"Domain-relevant training can improve coverage of specialized terms and annotation patterns. It does not guarantee perfect extraction, remove the need for evaluation, or establish causality."},
+    q5:{q:"What is the safest interpretation of a frequent drug–symptom pair mined from reviews?",o:["The drug caused the symptom in each reported case.","The symptom is a confirmed adverse drug reaction.","It is a candidate association requiring expert review.","The pair can be used as a diagnosis without checks."],c:2,e:"Frequency and co-occurrence are useful for prioritizing review, but they do not establish causation or clinical validity. Negation, uncertainty, timing and other factors must be considered."}};
+  $$(".quiz[data-quiz]").forEach(host=>{
+    const d=Q[host.dataset.quiz],L="ABCD",fb=el("div",{class:"fb",role:"status"}),opts=[],body=el("div",{class:"qb"},el("p",{class:"q"},d.q));
+    d.o.forEach((t,i)=>{
+      const b=el("button",{type:"button",class:"opt"},el("span",{class:"mk","aria-hidden":"true"},L[i]),el("span",null,t));
+      b.addEventListener("click",()=>{
+        opts.forEach((x,k)=>{x.disabled=true;if(k===d.c){x.classList.add("right");x.firstChild.textContent="✓"}});
+        if(i!==d.c){b.classList.add("wrong");b.firstChild.textContent="✕"}
+        const ok=i===d.c;
+        fb.replaceChildren(el("p",null,el("b",null,ok?"Correct. ":"Not quite. "),(ok?"":"The answer is “"+d.o[d.c].replace(/[.]$/,"")+"”. ")+d.e),
+          el("button",{class:"btn ghost",type:"button",onclick:()=>{opts.forEach((x,k)=>{x.disabled=false;x.classList.remove("right","wrong");x.firstChild.textContent=L[k]});fb.classList.remove("show");fb.replaceChildren()}},"Try again"));
+        fb.classList.add("show");
+      });
+      opts.push(b);body.append(b);
+    });
+    body.append(fb);host.append(el("div",{class:"qh"},"Check your understanding"),body);
+  });
+})();
+
+/* ---------- copy buttons ---------- */
+$$("[data-copy]").forEach(b=>b.addEventListener("click",async()=>{
+  const t=$("#"+b.dataset.copy).textContent;
+  try{await navigator.clipboard.writeText(t);b.textContent="Copied"}catch(e){const r=document.createRange();r.selectNodeContents($("#"+b.dataset.copy));const s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent="Selected, press copy"}
+  setTimeout(()=>b.textContent="Copy prompt",1800);
+}));
+})();
+
+</script>
+</body>
+</html>
